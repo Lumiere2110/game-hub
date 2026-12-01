@@ -40,6 +40,38 @@
   .hk-grid span.j { background: #ff9f43; }
   .hk-legend { font-size: 12px; color: #9aa3d6; display: flex; gap: 12px; flex-wrap: wrap; margin: 4px 0 8px; }
   .hk-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -1px; margin-right: 4px; }
+  /* ---- 演出（メニュー切り替え・得点・ダメージ・クリア） ---- */
+  #overlay.hk-in { animation: hk-fade 0.25s ease-out; }
+  #overlay.hk-in > *, #overlay.hk-in #overlay-box > * { animation: hk-rise 0.38s cubic-bezier(.2,.9,.3,1.2) both; }
+  #overlay.hk-in > :nth-child(2), #overlay.hk-in #overlay-box > :nth-child(2) { animation-delay: 0.05s; }
+  #overlay.hk-in > :nth-child(3), #overlay.hk-in #overlay-box > :nth-child(3) { animation-delay: 0.1s; }
+  #overlay.hk-in > :nth-child(n+4), #overlay.hk-in #overlay-box > :nth-child(n+4) { animation-delay: 0.15s; }
+  #overlay.hk-in #overlay-buttons > * { animation: hk-pop 0.35s cubic-bezier(.2,.9,.3,1.4) both; }
+  #overlay.hk-in #overlay-buttons > :nth-child(2) { animation-delay: 0.22s; }
+  #overlay.hk-in #overlay-buttons > :nth-child(3) { animation-delay: 0.27s; }
+  #overlay.hk-in #overlay-buttons > :nth-child(4) { animation-delay: 0.32s; }
+  #overlay.hk-in #overlay-buttons > :nth-child(n+5) { animation-delay: 0.37s; }
+  #overlay.hk-win #overlay-title { animation: hk-win 1.2s ease-out both !important; }
+  #overlay.hk-lose #overlay-title { animation: hk-shake 0.5s ease both !important; }
+  .hk-bump { animation: hk-bump 0.45s cubic-bezier(.2,.9,.3,1.4); }
+  .hk-down { animation: hk-down 0.5s ease; }
+  .hk-ib { display: inline-block; }
+  .hk-shake { animation: hk-shake 0.45s ease; }
+  #hk-flash { position: fixed; inset: 0; pointer-events: none; z-index: 950; opacity: 0; }
+  #hk-flash.go { animation: hk-flash 0.5s ease-out; }
+  .hk-confetti { position: fixed; top: -12px; width: 9px; height: 14px; border-radius: 2px; pointer-events: none; z-index: 960;
+    animation: hk-fall linear forwards; }
+  .hk-float { position: fixed; pointer-events: none; z-index: 960; font-weight: 800; font-size: 20px; color: #ffe066;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.7); animation: hk-floatup 1s ease-out forwards; }
+  @keyframes hk-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+  @keyframes hk-bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); color: #ffe066; } 100% { transform: scale(1); } }
+  @keyframes hk-down { 0% { transform: none; } 30% { transform: scale(1.3); color: #ff6b81; } 100% { transform: none; } }
+  @keyframes hk-shake { 0%,100% { transform: none; } 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+  @keyframes hk-flash { 0% { opacity: 0.45; } 100% { opacity: 0; } }
+  @keyframes hk-win { 0% { transform: scale(0.3); opacity: 0; } 50% { transform: scale(1.25); opacity: 1; } 70% { transform: scale(0.95); } 100% { transform: scale(1); text-shadow: 0 0 24px rgba(255,224,102,0.9); } }
+  @keyframes hk-fall { to { transform: translate(var(--dx), 110vh) rotate(var(--rot)); } }
+  @keyframes hk-floatup { 0% { opacity: 0; transform: translate(-50%, 0) scale(0.7); } 20% { opacity: 1; transform: translate(-50%, -10px) scale(1.1); } 100% { opacity: 0; transform: translate(-50%, -60px) scale(1); } }
+  @media (prefers-reduced-motion: reduce) { #overlay.hk-in, #overlay.hk-in *, .hk-bump, .hk-down, .hk-shake, .hk-confetti { animation: none !important; } }
   @keyframes hk-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes hk-rise { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
   `;
@@ -106,4 +138,119 @@
       return `<div class="hk-pieces">${list.map(p => `<div class="hk-piece"><div class="hk-name">${p.name}</div>${HubKit.moveGrid(p)}${p.note ? `<div class="hk-note">${p.note}</div>` : ''}</div>`).join('')}</div>`;
     }
   };
+
+  // ===================================================================
+  //  演出。ゲーム側から HubKit.fx.○○ を呼んでも使える
+  // ===================================================================
+  const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function replay(el, cls) {
+    if (!el) return;
+    el.classList.remove(cls);
+    void el.offsetWidth;            // アニメーションを最初からやり直す
+    el.classList.add(cls);
+  }
+  const fx = HubKit.fx = {
+    bump(el, down) {
+      if (!el) return;
+      if (getComputedStyle(el).display === 'inline') el.classList.add('hk-ib');
+      el.classList.remove('hk-bump', 'hk-down');
+      replay(el, down ? 'hk-down' : 'hk-bump');
+    },
+    shake(el) { replay(el || document.getElementById('wrap') || document.body.firstElementChild, 'hk-shake'); },
+    flash(color = '#ff3b5c') {
+      let f = document.getElementById('hk-flash');
+      if (!f) { f = document.createElement('div'); f.id = 'hk-flash'; document.body.appendChild(f); }
+      f.style.background = color;
+      replay(f, 'go');
+    },
+    damage(el) { fx.flash('#ff3b5c'); fx.shake(el); },
+    confetti(n = 90) {
+      if (reduced()) return;
+      const colors = ['#ffe066', '#6ee7a8', '#6ea8ff', '#ff6b81', '#c39bff', '#ff9f43'];
+      for (let i = 0; i < n; i++) {
+        const c = document.createElement('div');
+        c.className = 'hk-confetti';
+        c.style.left = Math.random() * 100 + 'vw';
+        c.style.background = colors[i % colors.length];
+        c.style.setProperty('--dx', (Math.random() * 160 - 80) + 'px');
+        c.style.setProperty('--rot', (Math.random() * 900 - 450) + 'deg');
+        c.style.animationDuration = (1.6 + Math.random() * 1.6) + 's';
+        c.style.animationDelay = Math.random() * 0.5 + 's';
+        document.body.appendChild(c);
+        setTimeout(() => c.remove(), 4000);
+      }
+    },
+    // 画面上の要素の上に「+10」などの文字を浮かべる
+    floatText(el, text, color) {
+      if (!el || reduced()) return;
+      const r = el.getBoundingClientRect();
+      const t = document.createElement('div');
+      t.className = 'hk-float';
+      t.textContent = text;
+      if (color) t.style.color = color;
+      t.style.left = (r.left + r.width / 2) + 'px';
+      t.style.top = (r.top + 4) + 'px';
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 1100);
+    }
+  };
+
+  // ---- 自動でつく演出 ----
+  const LOSE = /負け|ゲームオーバー|GAME OVER|失敗|敗北|CPUの勝ち|相手の勝ち|残念/;
+  const WIN = /勝ち|勝利|クリア|成功|優勝|正解|WIN|おめでとう/;
+  // 得点・残機などの数字（変わったら弾ませる）
+  const SCORE_SEL = '[id*="score"],[class*="score"],[id*="caps"],[id*="lives"],[class*="lives"],[id*="pile-count"],[id*="chip"],[class*="chip"],[id*="point"],[class*="point"],[class*="pts"],[id="level"],[id="lines"]';
+  const LIFE_SEL = '[id*="lives"],[class*="lives"],[id*="life"],[class*="life"]';
+  // 画面を描き直すと要素が作り直されるので、id（なければクラス名＋順番）で前の値を覚えておく
+  const lastNum = new Map();
+  const keyOf = el => el.id ? '#' + el.id : el.className + '@' + [...document.getElementsByClassName(el.classList[0] || '')].indexOf(el);
+  const numOf = el => { const m = (el.textContent || '').match(/-?\d+(\.\d+)?/); return m ? parseFloat(m[0]) : null; };
+
+  function setupOverlay() {
+    const ov = document.getElementById('overlay');
+    if (!ov) return;
+    const title = document.getElementById('overlay-title');
+    let lastTitle = '';
+    const play = () => {
+      if (!ov.classList.contains('show') && getComputedStyle(ov).display === 'none') { ov.classList.remove('hk-in', 'hk-win', 'hk-lose'); lastTitle = ''; return; }
+      const t = title ? title.textContent.trim() : '';
+      if (t === lastTitle && ov.classList.contains('hk-in')) return;
+      lastTitle = t;
+      ov.classList.remove('hk-win', 'hk-lose');
+      replay(ov, 'hk-in');
+      if (LOSE.test(t)) { ov.classList.add('hk-lose'); fx.shake(); }
+      else if (WIN.test(t) && !/引き分け/.test(t)) { ov.classList.add('hk-win'); fx.confetti(); }
+    };
+    new MutationObserver(play).observe(ov, { attributes: true, attributeFilter: ['class', 'style'], childList: true, subtree: true, characterData: true });
+    play();
+  }
+  function setupScores() {
+    const check = el => {
+      const v = numOf(el);
+      if (v == null) return;
+      const k = keyOf(el);
+      const prev = lastNum.get(k);
+      lastNum.set(k, v);
+      if (prev == null || prev === v) return;
+      // 一番内側の数字の要素だけ動かす
+      if (el.querySelector && [...el.querySelectorAll(SCORE_SEL)].some(c => numOf(c) != null)) return;
+      if (el.matches(LIFE_SEL) && v < prev) { fx.bump(el, true); fx.damage(); return; }
+      fx.bump(el, v < prev);
+    };
+    const scan = root => { (root.matches && root.matches(SCORE_SEL) ? [root] : []).concat(root.querySelectorAll ? [...root.querySelectorAll(SCORE_SEL)] : []).forEach(el => { if (!el.closest('#hk-rules, #overlay')) check(el); }); };
+    new MutationObserver(muts => {
+      const targets = new Set();
+      for (const m of muts) {
+        let n = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+        if (!n || !n.closest) continue;
+        const s = n.closest(SCORE_SEL);
+        if (s) targets.add(s);
+        m.addedNodes.forEach(a => { if (a.nodeType === 1) targets.add(a); });
+      }
+      targets.forEach(scan);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    scan(document.body);
+  }
+  function setupFx() { setupOverlay(); setupScores(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupFx); else setTimeout(setupFx, 0);
 })();

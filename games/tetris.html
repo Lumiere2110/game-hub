@@ -502,12 +502,12 @@ HubKit.onRules(() => HubKit.openRules(`
       const g = garbageFor(n);
       if (g <= 0) return;
       if (mode === 'online') { if (conn) conn.send({ type:'garbage', amount: g }); }
-      else if (bsB) bsB.pendingGarbage += g;
+      else if (bsB) { bsB.pendingGarbage += g; HubKit.fx.shake(boardBEl); }
     };
     if (bsB) {
       bsB.onLinesCleared = (n) => {
         const g = garbageFor(n);
-        if (g > 0 && !bsB.isMirror) bsA.pendingGarbage += g;
+        if (g > 0 && !bsB.isMirror) { bsA.pendingGarbage += g; HubKit.fx.damage(boardAEl); }
       };
     }
   }
@@ -726,7 +726,7 @@ HubKit.onRules(() => HubKit.openRules(`
       bsB.lines = data.lines;
       bsB.gameOver = data.gameOver;
     } else if (data.type === 'garbage') {
-      bsA.pendingGarbage += data.amount;
+      { bsA.pendingGarbage += data.amount; HubKit.fx.damage(boardAEl); }
     } else if (data.type === 'gameover') {
       if (gameActive) {
         gameActive = false;
