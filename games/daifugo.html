@@ -166,6 +166,15 @@
     #field { min-height: 70px; }
     .pchip { flex-basis: 90px; padding: 5px 8px; }
   }
+  #badges { flex-wrap: wrap; right: 10px; }
+  .lr-on { font-size: 12px; color: #ffd166; text-align: center; max-width: 420px; }
+  .lr-list { display: flex; flex-direction: column; gap: 6px; width: min(460px, 86vw); max-height: 52vh; overflow-y: auto; padding: 2px 4px; }
+  .lr-item { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+  .lr-item.on { background: rgba(255,209,102,0.14); border-color: #ffd166; }
+  .lr-item input { margin-top: 3px; width: 18px; height: 18px; accent-color: #ffd166; flex: none; }
+  .lr-text { display: flex; flex-direction: column; gap: 2px; }
+  .lr-text b { font-size: 14px; }
+  .lr-text small { font-size: 12px; opacity: 0.75; line-height: 1.4; }
 </style>
 </head>
 <body>
@@ -253,6 +262,68 @@
     return rev ? p.lo < f.lo : p.lo > f.lo;
   }
 
+  // ---------- ローカルルール ----------
+  const RULE_DEFS = [
+    { key: 'kaidan',      name: '階段',             desc: '場に出ているカードの「次の数字（＋1）」しか出せません（革命中・Jバック中は−1）' },
+    { key: 'seqRev',      name: '階段革命',         desc: '同じマークの連番（階段）を4枚以上で出すと革命になります' },
+    { key: 'numLock',     name: '数字縛り',         desc: '数字が＋1ずつ続けて出されると、場が流れるまで＋1の数字しか出せなくなります' },
+    { key: 'parity',      name: '奇数・偶数縛り',   desc: '奇数（偶数）が続けて出されると、場が流れるまで奇数（偶数）しか出せなくなります（例：3→5→7→9）' },
+    { key: 'suitLock',    name: 'マーク縛り',       desc: '同じマークが続けて出されると、場が流れるまで同じマークしか出せなくなります' },
+    { key: 'jokerFinish', name: 'ジョーカー上がり禁止', desc: '最後の1枚（上がりの手）にジョーカーを使うと反則上がりで最下位になります' },
+    { key: 'threeFinish', name: '3上がり禁止',       desc: '革命中に3で上がると反則上がりで最下位になります' },
+    { key: 'seven',       name: '7渡し',            desc: '7を出したら、出した7の枚数だけ好きな人に要らないカードを渡せます' },
+    { key: 'nineRev',     name: '9革命',            desc: '9を3枚出すと革命になります' },
+    { key: 'ten',         name: '10捨て',           desc: '10を出したら、出した10の枚数まで要らないカードを捨てられます' },
+    { key: 'jback',       name: 'ジャックリ（Jバック）', desc: 'Jを出すと、場が流れるまで強さの順が逆になります（3→4→5→6 が 6→5→4→3 に）' },
+    { key: 'spade3',      name: 'スペ3',            desc: 'ジョーカー1枚出しに対してだけ、♠3を1枚出して勝てます（場が流れます）' }
+  ];
+  const RULES_KEY = 'daifugo-local-rules';
+  function loadRules() { try { return JSON.parse(localStorage.getItem(RULES_KEY)) || {}; } catch (e) { return {}; } }
+  function saveRules(r) { try { localStorage.setItem(RULES_KEY, JSON.stringify(r)); } catch (e) {} }
+  let rules = loadRules();
+
+  // 革命とJバックを合わせた「今の強さの向き」
+  const effRev = S => !!S.rev !== !!S.jback;
+  const rankKey = p => p.type === 'group' ? p.rank : p.lo;
+  const normalsOf = p => p.cards.filter(c => c !== JOKER);
+  const suitKey = p => { const ns = normalsOf(p); return ns.length === p.n ? ns.map(suitOf).sort().join('') : ''; };
+  const cardsOfRank = (p, r) => p.cards.filter(c => c !== JOKER && rankOf(c) === r).length;
+  // 前の手から見て、強い方向へいくつ進んだか（＋1なら1）
+  const stepOf = (prev, play, rev) => rev ? rankKey(prev) - rankKey(play) : rankKey(play) - rankKey(prev);
+  function suitsFit(play, key) {
+    const pool = key.split('');
+    for (const c of normalsOf(play)) { const i = pool.indexOf(suitOf(c)); if (i < 0) return false; pool.splice(i, 1); }
+    return true;
+  }
+  // ローカルルールと縛りも含めて、この手を出せるか（S は G でも V でもよい）
+  function legalPlay(play, S) {
+    const f = S.field && S.field.play;
+    if (!f) return true;
+    const R = S.rules || {}, b = S.bind || {};
+    if (R.spade3 && f.type === 'group' && f.rank === 16 && f.n === 1 && play.n === 1 && play.cards[0] === 'S3') return true;
+    const rev = effRev(S);
+    if (!canBeat(play, f, rev)) return false;
+    if (play.type === 'group' && play.rank === 16) return true; // ジョーカー1枚出しは縛りに関係なく出せる
+    if ((R.kaidan || b.num) && f.rank !== 16 && stepOf(f, play, rev) !== 1) return false;
+    if ('parity' in b && (play.type !== 'group' || play.rank % 2 !== b.parity)) return false;
+    if (b.suit && !suitsFit(play, b.suit)) return false;
+    return true;
+  }
+  // 上がりの手が反則かどうか（反則の理由、なければ null）
+  function foulOf(play, S) {
+    const R = S.rules || {};
+    if (R.jokerFinish && play.cards.includes(JOKER)) return 'ジョーカー上がり';
+    if (R.threeFinish && S.rev && cardsOfRank(play, 3) > 0) return '3上がり';
+    return null;
+  }
+  function bindText(S) {
+    const b = S.bind || {}, out = [];
+    if (b.num) out.push('数字縛り');
+    if ('parity' in b) out.push(b.parity ? '奇数縛り' : '偶数縛り');
+    if (b.suit) out.push('マーク縛り ' + b.suit.split('').map(s => SUIT_MARK[s]).join(''));
+    return out;
+  }
+
   // ---------- DOM ----------
   const $ = id => document.getElementById(id);
   const playersEl = $('players'), fieldEl = $('field'), fieldInfo = $('field-info'), badgesEl = $('badges');
@@ -335,7 +406,12 @@
       phase: 'play',        // 'exchange' | 'play' | 'roundEnd'
       gives: [],            // 交換で上位が渡す: { from, to, k }
       log: [],
-      flash: null
+      flash: null,
+      rules: first ? { ...rules } : G.rules,   // ローカルルール（ホストの設定）
+      jback: false,         // Jバック中
+      bind: {},             // 縛り
+      pending: null,        // 7渡し・10捨ての途中 { p, cut, steps:[{type,k}] }
+      fouls: []             // 反則上がりした人（最下位から）
     };
     if (first) {
       G.turn = hands.findIndex(h => h.includes('D3'));
@@ -386,7 +462,7 @@
     for (let k = 1; k <= G.n; k++) { const i = (from + k) % G.n; if (isActive(i)) return i; }
     return -1;
   }
-  function clearField() { G.field = null; G.passed = Array(G.n).fill(false); }
+  function clearField() { G.field = null; G.passed = Array(G.n).fill(false); G.jback = false; G.bind = {}; }
 
   function advance(from) {
     const owner = G.field ? G.field.by : -1;
@@ -405,17 +481,25 @@
     G.turn = nextActive(from);
   }
 
-  function finishPlayer(i) {
-    G.order.push(i);
-    const place = G.order.length;
-    log(`${seats[i].name}が${place}位で上がり！`);
+  function finishPlayer(i, foul) {
+    if (foul) {
+      G.fouls.push(i);
+      log(`${seats[i].name}は${foul}で反則！最下位になります`);
+    } else {
+      G.order.push(i);
+      log(`${seats[i].name}が${G.order.length}位で上がり！`);
+    }
     const left = [...Array(G.n).keys()].filter(isActive);
-    if (left.length === 1) { G.order.push(left[0]); endRound(); return true; }
+    if (left.length <= 1) { G.order.push(...left); endRound(); return true; }
     return false;
   }
 
   function endRound() {
     const n = G.n;
+    // 反則上がりの人は、先に反則した人ほど下の順位
+    G.order.push(...G.fouls.slice().reverse());
+    G.fouls = [];
+    G.pending = null;
     G.order.forEach((seat, place) => {
       let t = 'heimin';
       if (place === 0) t = 'daifugo';
@@ -430,34 +514,88 @@
   }
 
   function doPlay(p, cards) {
-    if (G.phase !== 'play' || G.turn !== p) return false;
+    if (G.phase !== 'play' || G.turn !== p || G.pending) return false;
     if (!cards.length || new Set(cards).size !== cards.length || !cards.every(c => G.hands[p].includes(c))) return false;
     const play = analyze(cards);
-    if (!play || !canBeat(play, G.field && G.field.play, G.rev)) return false;
+    if (!play || !legalPlay(play, G)) return false;
+    const R = G.rules || {};
+    const prev = G.field && G.field.play;
+    const rev0 = effRev(G);
     G.hands[p] = G.hands[p].filter(c => !cards.includes(c));
     G.field = { play, by: p };
-    G.flash = null;
     log(`${seats[p].name}：${cards.map(cardText).join(' ')}`);
-    if (play.type === 'group' && play.n >= 4) {
-      G.rev = !G.rev;
-      G.flash = G.rev ? '革命！' : '革命返し！';
-      log(G.flash);
+    const fl = [];
+    const say = t => { fl.push(t); log(t); };
+    // 縛り（前の手と続いたら、場が流れるまでかかる）
+    if (prev && prev.rank !== 16 && !(play.type === 'group' && play.rank === 16)) {
+      if (R.numLock && !G.bind.num && stepOf(prev, play, rev0) === 1) { G.bind.num = true; say('数字縛り！'); }
+      if (R.parity && !('parity' in G.bind) && prev.type === 'group' && play.type === 'group' && prev.rank % 2 === play.rank % 2) {
+        G.bind.parity = play.rank % 2; say(play.rank % 2 ? '奇数縛り！' : '偶数縛り！');
+      }
+      if (R.suitLock && !G.bind.suit && suitKey(prev) && suitKey(prev) === suitKey(play)) { G.bind.suit = suitKey(play); say('マーク縛り！'); }
     }
+    // 革命（4枚組・階段革命・9革命）
+    const revo = (play.type === 'group' && play.n >= 4 && play.rank !== 16)
+      || (R.seqRev && play.type === 'seq' && play.n >= 4)
+      || (R.nineRev && play.type === 'group' && play.rank === 9 && play.n === 3);
+    if (revo) { G.rev = !G.rev; say(G.rev ? '革命！' : '革命返し！'); }
+    if (R.jback && cardsOfRank(play, 11) > 0) { G.jback = !G.jback; say(G.jback ? 'Jバック！' : 'Jバック解除！'); }
+    const spe3 = R.spade3 && prev && prev.type === 'group' && prev.rank === 16 && prev.n === 1 && cards.length === 1 && cards[0] === 'S3';
+    if (spe3) say('スペ3返し！');
     const out = G.hands[p].length === 0;
-    if (out && finishPlayer(p)) return true;
-    if (hasEight(play)) {
-      G.flash = '8切り！';
-      log('8切り！');
-      clearField();
-      G.turn = out ? nextActive(p) : p;
-      return true;
-    }
-    advance(p);
+    const foul = out ? foulOf(play, G) : null;
+    const cut = hasEight(play) || spe3;
+    if (hasEight(play)) say('8切り！');
+    G.flash = fl.length ? fl.join(' ') : null;
+    if (out && finishPlayer(p, foul)) return true;
+    // 7渡し・10捨て：本人が選ぶまで待つ
+    const steps = [];
+    if (!out && R.seven && cardsOfRank(play, 7)) steps.push({ type: 'seven', k: cardsOfRank(play, 7) });
+    if (!out && R.ten && cardsOfRank(play, 10)) steps.push({ type: 'ten', k: cardsOfRank(play, 10) });
+    if (steps.length) { G.pending = { p, cut, steps }; return true; }
+    proceedAfter(p, cut);
     return true;
+  }
+  function proceedAfter(p, cut) {
+    if (cut) { clearField(); G.turn = isActive(p) ? p : nextActive(p); return; }
+    advance(p);
+  }
+  // 7渡し・10捨ての1段階が終わったら、次の段階か、ふつうの進行へ
+  function stepDone(p) {
+    G.pending.steps.shift();
+    if (G.pending.steps.length && G.hands[p].length) return true;
+    const cut = G.pending.cut;
+    G.pending = null;
+    if (G.hands[p].length === 0 && finishPlayer(p, null)) return true;
+    proceedAfter(p, cut);
+    return true;
+  }
+  const pendingStep = p => G.pending && G.pending.p === p ? G.pending.steps[0] : null;
+  function doSeven(p, cards, to) {
+    const st = pendingStep(p);
+    if (!st || st.type !== 'seven') return false;
+    const k = Math.min(st.k, G.hands[p].length);
+    if (cards.length !== k || new Set(cards).size !== k || !cards.every(c => G.hands[p].includes(c))) return false;
+    if (to === p || !G.hands[to] || !isActive(to)) return false;
+    G.hands[p] = G.hands[p].filter(c => !cards.includes(c));
+    G.hands[to].push(...cards);
+    sortHand(G.hands[to]);
+    log(`${seats[p].name}が7渡し：${seats[to].name}に${k}枚`);
+    G.flash = '7渡し！';
+    return stepDone(p);
+  }
+  function doTen(p, cards) {
+    const st = pendingStep(p);
+    if (!st || st.type !== 'ten') return false;
+    if (cards.length > st.k || new Set(cards).size !== cards.length || !cards.every(c => G.hands[p].includes(c))) return false;
+    G.hands[p] = G.hands[p].filter(c => !cards.includes(c));
+    log(cards.length ? `${seats[p].name}が10捨て：${cards.map(cardText).join(' ')}` : `${seats[p].name}は10捨てをしませんでした`);
+    if (cards.length) G.flash = '10捨て！';
+    return stepDone(p);
   }
 
   function doPass(p) {
-    if (G.phase !== 'play' || G.turn !== p || !G.field) return false;
+    if (G.phase !== 'play' || G.turn !== p || !G.field || G.pending) return false;
     G.passed[p] = true;
     G.flash = null;
     log(`${seats[p].name}：パス`);
@@ -504,10 +642,14 @@
   function cpuDecide(i) {
     const hand = G.hands[i];
     const field = G.field && G.field.play;
-    let plays = allPlays(hand).filter(p => canBeat(p, field, G.rev));
+    const rev = effRev(G);
+    let plays = allPlays(hand).filter(p => legalPlay(p, G));
     if (!plays.length) return null;
-    const finisher = plays.find(p => p.n === hand.length);
+    const finisher = plays.find(p => p.n === hand.length && !foulOf(p, G));
     if (finisher) return finisher.cards;
+    // 反則上がりになる手は、ほかに出せる手があれば避ける
+    const safe = plays.filter(p => p.n !== hand.length);
+    if (safe.length) plays = safe;
     const countOf = {};
     for (const c of hand) countOf[rankOf(c)] = (countOf[rankOf(c)] || 0) + 1;
     // 手札が弱いときは革命を狙う
@@ -517,7 +659,7 @@
       if (revo) return revo.cards;
     }
     const score = p => {
-      let s = strength(p, G.rev);
+      let s = strength(p, rev);
       if (p.cards.includes(JOKER)) s += 8;
       if (p.type === 'group' && p.rank !== 16 && p.n < countOf[p.rank]) s += 2.5; // 組を崩さない
       if (p.type === 'group' && p.n >= 4) s += 6;                               // 革命は温存
@@ -527,16 +669,41 @@
     plays.sort((a, b) => score(a) - score(b));
     const best = plays[0];
     // 場があり、強いカードしか出せないときは温存してパスすることがある
-    if (field && strength(best, G.rev) >= 14 && hand.length > 4 && Math.random() < 0.6) return null;
+    if (field && strength(best, rev) >= 14 && hand.length > 4 && Math.random() < 0.6) return null;
     return best.cards;
+  }
+
+  // 7渡し・10捨てでCPUが手放すカード（弱い順）
+  function cpuWeakest(i, k) {
+    const rev = !!G.rev;
+    return G.hands[i].slice().sort((a, b) => {
+      const sa = a === JOKER ? 99 : (rev ? 18 - rankOf(a) : rankOf(a));
+      const sb = b === JOKER ? 99 : (rev ? 18 - rankOf(b) : rankOf(b));
+      return sa - sb;
+    }).slice(0, k);
+  }
+  function cpuPending(i) {
+    const st = pendingStep(i);
+    if (!st) return false;
+    if (st.type === 'ten') return doTen(i, cpuWeakest(i, Math.min(st.k, G.hands[i].length)));
+    // 7渡しは、手札がいちばん少ない相手（上がりそうな人）に渡す
+    const others = [...Array(G.n).keys()].filter(j => j !== i && isActive(j));
+    if (!others.length) return doTen(i, []) || false;
+    others.sort((a, b) => G.hands[a].length - G.hands[b].length);
+    return doSeven(i, cpuWeakest(i, Math.min(st.k, G.hands[i].length)), others[0]);
   }
 
   function cpuStep(v) {
     if (v !== version || !G || G.phase !== 'play') return;
     const i = G.turn;
     if (!seats[i] || !seats[i].cpu) return;
+    if (G.pending) { if (G.pending.p === i && applyAction(i, { type: 'cpuPending' })) afterChange(); return; }
     const cards = cpuDecide(i);
-    const ok = cards ? doPlay(i, cards) : (G.field ? doPass(i) : doPlay(i, [G.hands[i][0]]));
+    let ok = cards ? applyAction(i, { type: 'play', cards }) : (G.field ? applyAction(i, { type: 'pass' }) : false);
+    if (!ok && !G.field) {
+      // 場が空なのに出せる手が見つからないとき（まずない）は、出せるカードを1枚ずつ試す
+      for (const c of G.hands[i]) if (applyAction(i, { type: 'play', cards: [c] })) { ok = true; break; }
+    }
     if (ok) afterChange();
   }
 
@@ -579,6 +746,9 @@
     if (a.type === 'play') return doPlay(seat, a.cards || []);
     if (a.type === 'pass') return doPass(seat);
     if (a.type === 'give') return G.phase === 'exchange' && doGive(seat, a.cards || []);
+    if (a.type === 'seven') return doSeven(seat, a.cards || [], +a.to);
+    if (a.type === 'ten') return doTen(seat, a.cards || []);
+    if (a.type === 'cpuPending') return !!(seats[seat] && seats[seat].cpu) && cpuPending(seat);
     if (a.type === 'next' && (mode === 'cpu' || isHost) && G.phase === 'roundEnd') { startRound(false); return false; }
     return false;
   }
@@ -597,13 +767,16 @@
       const title = V.phase === 'roundEnd' ? V.titles[i] : V.prevTitles[i];
       let st = '';
       if (place >= 0) st = `${place + 1}位`;
+      else if ((V.fouls || []).includes(i)) st = '反則';
       else if (V.passed[i]) st = 'パス';
       chip.innerHTML = `<div class="nm">${esc(seats[i].name)}${i === me && mode === 'online' ? '（あなた）' : ''}</div>
         <div class="sub"><span class="title">${title ? TITLES[title] : ''}</span><span class="st">${st}</span><span class="cnt">${cnt}枚</span></div>`;
       playersEl.appendChild(chip);
     }
     // field
-    badgesEl.innerHTML = V.rev ? '<span class="badge">革命中</span>' : '';
+    badgesEl.innerHTML = (V.rev ? '<span class="badge">革命中</span>' : '')
+      + (V.jback ? '<span class="badge">Jバック中</span>' : '')
+      + bindText(V).map(t => `<span class="badge">${esc(t)}</span>`).join('');
     fieldEl.innerHTML = '';
     if (V.field) {
       for (const c of V.field.play.cards) fieldEl.appendChild(cardEl(c));
@@ -616,14 +789,15 @@
     const hand = Array.isArray(V.hands[me]) ? V.hands[me] : [];
     for (const c of [...selected]) if (!hand.includes(c)) selected.delete(c);
     handEl.innerHTML = '';
-    const myTurn = V.phase === 'play' && V.turn === me;
+    const myPending = V.phase === 'play' && V.pending && V.pending.p === me ? V.pending.steps[0] : null;
+    const myTurn = V.phase === 'play' && V.turn === me && !V.pending;
     const giving = V.phase === 'exchange' && V.gives.find(g => g.from === me);
-    handEl.classList.toggle('locked', !(myTurn || giving));
+    handEl.classList.toggle('locked', !(myTurn || giving || myPending));
     for (const c of hand) {
       const el = cardEl(c);
       if (selected.has(c)) el.classList.add('sel');
       el.addEventListener('click', () => {
-        if (!(myTurn || giving)) return;
+        if (!(myTurn || giving || myPending)) return;
         if (selected.has(c)) selected.delete(c); else selected.add(c);
         render();
       });
@@ -649,13 +823,30 @@
         msgEl.textContent = 'カード交換中…';
       }
     } else if (V.phase === 'play') {
-      if (myTurn) {
+      if (myPending && myPending.type === 'seven') {
+        const k = Math.min(myPending.k, hand.length);
+        msgEl.textContent = `7渡し：渡すカードを${k}枚選んで、渡す相手を押してください`;
+        for (let j = 0; j < V.n; j++) {
+          const cnt = Array.isArray(V.hands[j]) ? V.hands[j].length : V.hands[j];
+          if (j === me || !cnt || V.order.includes(j) || (V.fouls || []).includes(j)) continue;
+          button(`${seats[j].name}に渡す`, () => { act({ type: 'seven', cards: sel, to: j }); selected.clear(); }, { disabled: sel.length !== k });
+        }
+      } else if (myPending && myPending.type === 'ten') {
+        msgEl.textContent = `10捨て：捨てるカードを${myPending.k}枚まで選んでください（捨てなくてもOK）`;
+        button(sel.length ? `${sel.length}枚捨てる` : '捨てない', () => { act({ type: 'ten', cards: sel }); selected.clear(); }, { disabled: sel.length > myPending.k, secondary: !sel.length });
+      } else if (V.pending) {
+        msgEl.textContent = `${seats[V.pending.p].name}が${V.pending.steps[0].type === 'seven' ? '7渡し' : '10捨て'}のカードを選んでいます…`;
+      } else if (myTurn) {
         const p = analyze(sel);
-        const ok = p && canBeat(p, V.field && V.field.play, V.rev);
-        msgEl.textContent = V.field ? '場より強いカードを、同じ枚数・同じ形で出してください' : 'あなたが親です。好きなカードを出してください';
-        if (sel.length && !ok) msgEl.textContent = p ? '場のカードより強くありません' : 'その組み合わせは出せません';
+        const ok = p && legalPlay(p, V);
+        const binds = bindText(V).concat(V.rules && V.rules.kaidan && V.field ? ['階段（＋1）'] : []);
+        msgEl.textContent = V.field ? '場より強いカードを、同じ枚数・同じ形で出してください' + (binds.length ? `（${binds.join('・')}）` : '') : 'あなたが親です。好きなカードを出してください';
+        if (sel.length && !ok) msgEl.textContent = !p ? 'その組み合わせは出せません' : canBeat(p, V.field && V.field.play, effRev(V)) ? `縛りのため出せません（${binds.join('・')}）` : '場のカードより強くありません';
+        if (ok && p.n === hand.length && foulOf(p, V)) msgEl.textContent = `注意：${foulOf(p, V)}は反則上がり（最下位）になります`;
         button('出す', () => { act({ type: 'play', cards: sel }); selected.clear(); }, { disabled: !ok });
         button('パス', () => { selected.clear(); act({ type: 'pass' }); }, { secondary: true, disabled: !V.field });
+      } else if ((V.fouls || []).includes(me)) {
+        msgEl.textContent = '反則上がりのため最下位です。ほかの人の勝負を見守りましょう';
       } else if (V.order.includes(me)) {
         msgEl.textContent = `あなたは${V.order.indexOf(me) + 1}位で上がりました。ほかの人の勝負を見守りましょう`;
       } else {
@@ -694,8 +885,27 @@
     showOverlay('大富豪', '手札を早くなくした人が勝ち。革命・8切り・階段ありのトランプゲーム', [
       { label: 'CPU戦', primary: true, onClick: showCpuSetup },
       { label: 'オンライン対戦', primary: true, onClick: showOnlineMenu },
+      { label: 'ローカルルール' + (activeRuleNames().length ? `（${activeRuleNames().length}）` : ''), primary: false, onClick: showLocalRules },
       { label: 'ルール説明', primary: false, onClick: showRules }
-    ]);
+    ], activeRuleNames().length ? `<div class="lr-on">ローカルルール：${activeRuleNames().map(esc).join('・')}</div>` : '');
+  }
+
+  const activeRuleNames = (R = rules) => RULE_DEFS.filter(d => R[d.key]).map(d => d.name);
+  // ローカルルールを選ぶ画面（オンラインではホストの設定が使われる）
+  function showLocalRules() {
+    const list = RULE_DEFS.map(d => `
+      <label class="lr-item${rules[d.key] ? ' on' : ''}">
+        <input type="checkbox" data-key="${d.key}"${rules[d.key] ? ' checked' : ''}>
+        <span class="lr-text"><b>${esc(d.name)}</b><small>${esc(d.desc)}</small></span>
+      </label>`).join('');
+    showOverlay('ローカルルール', '遊びたいルールにチェックを入れてください。オンライン対戦ではホストの設定が使われます', [
+      { label: '決定', primary: true, onClick: () => { saveRules(rules); showModeSelect(); } },
+      { label: 'すべて外す', primary: false, onClick: () => { rules = {}; showLocalRules(); } }
+    ], `<div class="lr-list">${list}</div>`);
+    overlayExtra.querySelectorAll('input[data-key]').forEach(cb => cb.addEventListener('change', () => {
+      rules[cb.dataset.key] = cb.checked;
+      cb.closest('.lr-item').classList.toggle('on', cb.checked);
+    }));
   }
 
   HubKit.onRules(() => showRules());
@@ -709,7 +919,10 @@
         <li><b>8切り</b>：8を含むカードを出すと場が流れ、出した人がもう一度親になります。</li>
         <li><b>革命</b>：同じ数字を4枚以上出すと強さが逆転します（ジョーカー1枚出しは常に最強）。</li>
         <li>上がった順に大富豪・富豪・平民・貧民・大貧民。次のラウンドの初めに、大貧民は大富豪に、貧民は富豪に一番強いカードを渡し、相手は好きなカードを同じ枚数返します。</li>
-      </ul>`);
+      </ul>
+      <h3>ローカルルール</h3>
+      <p>タイトル画面の「ローカルルール」で追加できます。${(G || V) && (G || V).rules ? '今のゲーム' : '今の設定'}で有効なものに ✔ が付いています。</p>
+      <ul class="rules">${RULE_DEFS.map(d => `<li>${((G || V) && (G || V).rules || rules)[d.key] ? '✔ ' : ''}<b>${esc(d.name)}</b>：${esc(d.desc)}</li>`).join('')}</ul>`);
   }
 
   function showCpuSetup() {
