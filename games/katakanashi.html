@@ -129,6 +129,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   // ふつう：身近な物の名前
@@ -443,11 +444,12 @@
     showOverlay('カタカナーシ', 'カタカナの言葉を、カタカナを使わずに説明して当ててもらおう！（2〜8人）', [
       { label: '1台で遊ぶ（集まって）', primary: true, onClick: showLocalSetup },
       { label: 'オンライン対戦（各自の端末）', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>順番に「説明役」になり、制限時間内にカタカナのお題をできるだけたくさん当ててもらいます。</li>
         <li>説明では<b>カタカナ語を使ってはいけません</b>（「テレビ」→「家で番組を見る四角い箱」など）。言ってしまったらそのお題は没収です。</li>

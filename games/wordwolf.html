@@ -127,6 +127,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   // 似ているけれど少し違うお題のペア
@@ -430,11 +431,12 @@
     showOverlay('ワードウルフ', 'みんなで同じお題について話す中、ひとりだけ違うお題を持つ「ウルフ」を見つけ出そう（3〜8人）', [
       { label: '1台で遊ぶ（集まって）', primary: true, onClick: showLocalSetup },
       { label: 'オンライン対戦（各自の端末）', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>全員にお題が配られます。多数派（市民）は同じお題、少数派（ウルフ）だけ似ているけれど違うお題です。</li>
         <li><b>自分がウルフかどうかは誰にもわかりません。</b>話しながら、自分が少数派かどうかも探りましょう。</li>

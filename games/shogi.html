@@ -167,6 +167,43 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => {
+  const O = [[-1,0],[1,0],[0,-1],[0,1]], D = [[-1,-1],[-1,1],[1,-1],[1,1]];
+  const GOLD = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,0]];
+  HubKit.openRules(`
+    <h3>目的</h3>
+    <p>相手の<b>玉</b>を<b>詰み</b>（どう逃げても取られる状態）にしたら勝ちです。先手から交互に1手ずつ指します。</p>
+    <h3>駒の動き</h3>
+    ${HubKit.legend()}
+    ${HubKit.pieces([
+      { name: '玉（王）', steps: [...O, ...D], note: 'まわり8マスに1マスずつ' },
+      { name: '飛車', slides: O, note: '縦・横に何マスでも' },
+      { name: '角行', slides: D, note: '斜めに何マスでも' },
+      { name: '金将', steps: GOLD, note: '斜め後ろ以外の6方向に1マス' },
+      { name: '銀将', steps: [[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]], note: '前3方向と斜め後ろに1マス' },
+      { name: '桂馬', jumps: [[-2,-1],[-2,1]], note: '2つ前の左右へ跳ぶ。間の駒を飛び越えられる' },
+      { name: '香車', slides: [[-1,0]], note: '前に何マスでも（後ろには戻れない）' },
+      { name: '歩兵', steps: [[-1,0]], note: '前に1マス' },
+      { name: '竜王（飛車が成る）', slides: O, steps: D, note: '飛車の動き＋斜めに1マス' },
+      { name: '竜馬（角が成る）', slides: D, steps: O, note: '角の動き＋縦横に1マス' },
+      { name: 'と金・成銀・成桂・成香', steps: GOLD, note: '成ると金と同じ動き' }
+    ])}
+    <h3>ルール</h3>
+    <ul>
+      <li><b>成り</b>：相手の陣地（奥の3段）に入る・出る・その中で動くとき、玉と金以外は「成る」ことができます。成るかどうかは選べます（行き場がなくなる歩・香・桂は必ず成ります）。</li>
+      <li><b>持ち駒</b>：取った駒は自分の駒になり、自分の番に好きな空きマスへ打てます（成っていない状態で打ちます）。</li>
+      <li><b>二歩</b>：同じ縦の列に、成っていない自分の歩を2枚置くことはできません。</li>
+      <li><b>打ち歩詰め</b>：歩を打って玉を詰ませることはできません（盤上の歩を動かして詰ませるのはOK）。</li>
+      <li><b>行き所のない駒</b>：歩・香を一番奥の段に、桂を奥の2段に打つ（成らずに進む）ことはできません。</li>
+      <li><b>王手</b>：玉が取られそうな状態。王手をされたら必ず防ぐ手を指します。</li>
+    </ul>
+    <h3>操作</h3>
+    <p>盤上の駒か持ち駒をクリックして選び、光ったマスをクリックします。成れるときは成るか選ぶ画面が出ます。</p>`, '将棋のルール');
+});
+</script>
 <script>
 (() => {
   // ================= Core shogi engine (validated: perft(1)=30, nifu/forced-promo/uchifuzume checked) =================
@@ -669,7 +706,8 @@
     showOverlay('将棋', '対戦モードを選んでください', [
       { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', 's') },
       { label: 'CPU戦', primary: true, onClick: showColorSelect },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu }
+      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
 

@@ -185,6 +185,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   // カード: { id, c: 'R'|'Y'|'G'|'B'|'W', v: '0'〜'9' | 'S'(スキップ) | 'R'(リバース) | 'D2' | 'W' | 'W4' }
@@ -612,11 +613,12 @@
     showOverlay('UNO', '色か数字を合わせてカードを出し、手札を一番に出し切ろう', [
       { label: 'CPU戦', primary: true, onClick: showCpuSetup },
       { label: 'オンライン対戦', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>手札は7枚。場のカードと<b>同じ色</b>か<b>同じ数字・記号</b>のカードを1枚出します。</li>
         <li>出せないときは山札から1枚引きます。引いたカードが出せればそのまま出してもOK。</li>

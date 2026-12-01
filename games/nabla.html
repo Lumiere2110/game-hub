@@ -153,6 +153,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   // =====================================================================
@@ -820,7 +821,7 @@
       { label: 'CPU と対戦', primary: true, onClick: showLevelSelect },
       { label: '2人で遊ぶ（1台）', primary: true, onClick: () => startOffline('local') },
       { label: 'オンライン対戦', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules },
+      { label: 'ルール説明', primary: false, onClick: showRules },
       { label: 'カード一覧', primary: false, onClick: showCards }
     ]);
   }
@@ -844,8 +845,9 @@
     afterChange();
     if (m === 'local') localGate();
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: 'カード一覧', primary: false, onClick: showCards }, { label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>2人対戦。はじめはおたがいの場に <b>1・x・x²</b> の3つの関数が並び、手札は7枚です。</li>
         <li>自分の番には手札を<b>1枚</b>使います。演算カードは自分・相手どちらの関数にも使えます。関数カードは自分の場の空きに置けます。空きがないときは「＋ 新しいマス」に置いて、場の関数を<b>4つ以上</b>に増やせます。使ったら山札から7枚まで補充します。</li>

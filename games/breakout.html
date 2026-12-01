@@ -131,11 +131,28 @@
         <h2 id="overlay-title">ブロック崩し</h2>
         <p id="overlay-text">マウス / ← → キーでパドルを操作してください</p>
         <button id="overlay-btn">スタート</button>
+        <button id="overlay-rules" onclick="HubKit.showRules()" style="margin-left:8px;background:transparent;border:1px solid #6ea8ff;color:#eef0ff;padding:10px 22px;border-radius:999px;cursor:pointer;font-size:15px;">ルール説明</button>
       </div>
     </div>
     <div id="hint">マウス移動 または ←/→ キー、クリック/スペースでボール発射</div>
   </div>
 
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => HubKit.openRules(`
+  <h3>目的</h3>
+  <p>下のバー（パドル）でボールを打ち返して、上に並んだ<b>ブロックをすべて壊す</b>ゲームです。</p>
+  <h3>ルール</h3>
+  <ul>
+    <li>ボールがブロックに当たるとブロックが壊れ、点数が入ります。</li>
+    <li>ボールを下に落とすと<b>残機</b>が1つ減ります。残機は3つ。0になるとゲームオーバーです。</li>
+    <li>ブロックを全部壊すと次のレベルへ。レベルが上がるほどボールが速くなります。</li>
+    <li>パドルの端で打つほど、ボールは斜めに跳ね返ります。</li>
+  </ul>
+  <h3>操作</h3>
+  <p>マウス（スマホは指）を左右に動かすか、← → キーでパドルを動かします。Space かクリックでボールを発射します。</p>`, 'ブロック崩しのルール'));
+</script>
 <script>
 (() => {
   const canvas = document.getElementById('game');

@@ -239,6 +239,26 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => HubKit.openRules(`
+  <h3>目的</h3>
+  <p>15×15の盤に黒と白が交互に石を置き、<b>縦・横・斜めのどれかに自分の石を5つ以上</b>まっすぐ並べたら勝ちです。黒が先手です。</p>
+  <h3>ルール</h3>
+  <ul>
+    <li>石は空いている交点ならどこにでも置けます。置いた石は動かせず、取られることもありません。</li>
+    <li>6つ以上並んだ場合（長連）も勝ちになります。禁じ手はありません。</li>
+    <li>盤がすべて埋まって、どちらも5つ並ばなければ引き分けです。</li>
+  </ul>
+  <h3>コツ</h3>
+  <ul>
+    <li>両端が空いた「三」（3つ並び）や「四」（4つ並び）を作ると、相手は止めなければいけません。</li>
+    <li>止められない形を2つ同時に作る（四三など）と勝ちに近づきます。</li>
+  </ul>
+  <h3>操作</h3>
+  <p>置きたい交点をクリックします。</p>`, '五目並べのルール'));
+</script>
 <script>
 (() => {
   const SIZE = 15;
@@ -501,7 +521,8 @@
     showOverlay('五目並べ', '対戦モードを選んでください', [
       { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', BLACK) },
       { label: 'CPU戦', primary: true, onClick: showColorSelect },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu }
+      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
 

@@ -182,6 +182,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   const TOPICS = [...new Set(`
@@ -585,11 +586,12 @@
     showOverlay('インサイダーゲーム', '質問でお題を当てながら、答えを知っているのに隠れている「インサイダー」を見つけ出す推理ゲーム（3〜8人）', [
       { label: '1台で遊ぶ（集まって）', primary: true, onClick: showLocalSetup },
       { label: 'オンライン対戦（各自の端末）', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>役職は<b>マスター</b>1人、<b>インサイダー</b>1人、残りは<b>庶民</b>。マスターは全員に公開されますが、インサイダーは秘密です。</li>
         <li>マスターとインサイダーだけがお題を知っています。</li>

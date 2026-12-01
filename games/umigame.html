@@ -134,6 +134,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   // 昔から知られる水平思考パズルを中心にした問題集（文章はこのゲーム用に書いたもの）
@@ -445,11 +446,12 @@
     showOverlay('ウミガメのスープ', '不思議な状況の「真相」を、出題者への「はい・いいえ」で答えられる質問だけで推理する水平思考ゲーム', [
       { label: '1台で遊ぶ（集まって）', primary: true, onClick: () => { mode = 'local'; players = [{ id: 'local', name: '出題者' }]; hideOverlay(); newGame(0); startTicker(); render(); } },
       { label: 'オンライン（チャットで質問）', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>出題者が、一見わけのわからない状況（問題）を出します。出題者だけが真相（解説）を知っています。</li>
         <li>ほかの人は「はい」「いいえ」で答えられる質問をして、真相を推理します。出題者は「はい・いいえ・関係ありません」で答えます（近いときは「惜しい！」）。</li>

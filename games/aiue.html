@@ -140,6 +140,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   const SLOTS = 7;
@@ -417,11 +418,12 @@
     showOverlay('あいうえバトル', 'お題に合う言葉をこっそり書いて、1文字ずつ攻撃して当て合おう！ 最後まで言葉が残った人の勝ち（2〜5人）', [
       { label: '1台で遊ぶ（集まって）', primary: true, onClick: showLocalSetup },
       { label: 'オンライン対戦（各自の端末）', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>お題（例：文房具）に合う言葉を、2〜${SLOTS}文字のひらがなでこっそり決めます。何文字かは相手にわかりません（余ったマスは「×」になります）。</li>
         <li>濁点・半濁点はとって書きます（「ぶどう」→「ふとう」）。小さい字は大きく（「きっぷ」→「きつふ」）、「ー」は前の字の母音にします（「らーめん」→「らあめん」）。入力すると自動でそろえます。</li>

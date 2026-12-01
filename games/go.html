@@ -170,6 +170,24 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => HubKit.openRules(`
+  <h3>目的</h3>
+  <p>9路盤（9×9）の交点に黒と白が交互に石を置き、<b>陣地＋盤上の石の数</b>が多い方が勝ちです（中国式）。黒が先手です。</p>
+  <h3>ルール</h3>
+  <ul>
+    <li>石は線の交わる点に置きます。一度置いた石は動きません。</li>
+    <li><b>石を取る</b>：相手の石（つながった石のかたまり）のまわりの空き点（呼吸点）をすべて自分の石でふさぐと、その石を取れます。取った石は「アゲハマ」として表示されます。</li>
+    <li><b>着手禁止点</b>：置いた瞬間に自分の石の呼吸点がなくなる場所には置けません（相手の石を取れる場合は置けます）。</li>
+    <li><b>コウ</b>：1つ取られた直後に、すぐ取り返して同じ形に戻すことはできません。別の場所に1手打ってからなら取り返せます。</li>
+    <li><b>パス</b>：置きたい場所がなければ「パス」できます。<b>2回続けてパス</b>すると終局です。</li>
+    <li><b>勝敗</b>：終局したら、自分の石だけに囲まれた空き点（陣地）と、盤上に残った自分の石の数を数えます。多い方の勝ちです（コミはありません）。</li>
+  </ul>
+  <h3>操作</h3>
+  <p>置きたい交点をクリックします。パスは盤の下の「パス」ボタンです。</p>`, '囲碁のルール'));
+</script>
 <script>
 (() => {
   // ================= Core Go engine (validated: capture/suicide/ko/scoring) =================
@@ -520,7 +538,8 @@
     showOverlay('囲碁', '対戦モードを選んでください', [
       { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', BLACK) },
       { label: 'CPU戦', primary: true, onClick: showColorSelect },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu }
+      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
 

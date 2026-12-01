@@ -316,6 +316,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   const LIMIT_CHOICES = [3, 4, 5, 6, 7];
@@ -656,14 +657,13 @@
     showOverlay('藪の中', '3〜5人で遊べる推理・ハッタリゲームです', [
       { label: '1台の画面でパス&プレイ', primary: true, onClick: showLocalSetup },
       { label: 'オンライン対戦（別々の端末）', primary: true, onClick: showOnlineEntry },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
 
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [
-      { label: '閉じる', primary: true, onClick: showModeSelect }
-    ], `<div class="rules-text">
+    HubKit.openRules(`<div class="rules-text">
       <p>人型タイルは人数によって変わります（3人：×・2〜7、4人：×・2〜8、5人：×・2〜9）。<strong>×は犯人になりません</strong>。毎ラウンドすべて伏せて配り、<strong>容疑者3枚</strong>・<strong>被害者1枚</strong>・残りを<strong>証人</strong>にします。</p>
       <p>順番はラウンドごとに最初の人が1人ずつずれ、そこから席順に回ります。</p>
       <p>自分の番が来ると、容疑者3人のうち<strong>2人の数字</strong>が見えます。その回の最初の人はランダムな2人、2人目以降は<strong>直前の人がチップを置いた容疑者以外の2人</strong>です。証人のうち<strong>2人の数字</strong>も見えます。被害者は誰にも見えず、答え合わせのときに公開されます。</p>

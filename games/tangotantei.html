@@ -145,6 +145,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   // 真相のお題（「表記:よみ」。よみでも正解になる）
@@ -445,11 +446,12 @@
     showOverlay('単語探偵', 'リーダーの「単語」だけの手がかりから真相を推理する、2チーム対抗の早当てゲーム（4人〜）', [
       { label: '1台で遊ぶ（集まって）', primary: true, onClick: showLocalSetup },
       { label: 'オンライン対戦（各自の端末）', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>赤と青の2チームに分かれます。各チームから毎ゲーム1人が<b>リーダー</b>、残りが<b>回答者</b>になります（リーダーはゲームごとに交代）。</li>
         <li><b>真相</b>：両チームのリーダーだけに知らされる正解の言葉です。</li>

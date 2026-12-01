@@ -165,6 +165,25 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => HubKit.openRules(`
+  <h3>目的</h3>
+  <p>上から落ちてくるブロックを動かしたり回したりして、<b>横1列をすき間なく埋める</b>と、その列が消えて点数が入ります。ブロックが上まで積み上がって新しいブロックが出られなくなったら終わりです。</p>
+  <h3>ルール</h3>
+  <ul>
+    <li>一度に消す列が多いほど高得点（1列100・2列300・3列500・4列800点 × レベル）。</li>
+    <li>10列消すごとに<b>レベル</b>が上がり、落ちる速さが速くなります。</li>
+    <li><b>ホールド</b>：今のブロックを1つだけしまっておき、あとで入れ替えられます（1つのブロックにつき1回）。</li>
+    <li><b>対戦</b>：2列以上まとめて消すと、相手の下に<b>おじゃまライン</b>を送ります（2列→1本、3列→2本、4列→4本）。先に積み上がった方の負けです。</li>
+  </ul>
+  <h3>操作（1人・CPU戦・オンライン）</h3>
+  <p>← → 移動 ／ ↓ ソフトドロップ ／ ↑ 回転 ／ Space ハードドロップ（一気に落とす）／ C ホールド</p>
+  <h3>操作（同じ画面で2人）</h3>
+  <p>左の人：A D 移動 ／ S ソフトドロップ ／ W 回転 ／ F ハードドロップ ／ C ホールド<br>
+     右の人：← → 移動 ／ ↓ ソフトドロップ ／ ↑ 回転 ／ Enter ハードドロップ ／ / ホールド</p>`, 'テトリスのルール'));
+</script>
 <script>
 (() => {
   // ================= Core Tetris engine (validated: rotation/kick, collision, clear, garbage, AI) =================
@@ -647,7 +666,8 @@
     hintText.textContent = '';
     showOverlay('テトリス', 'ソロプレイか対戦か選んでください', [
       { label: 'ソロプレイ', primary: true, onClick: () => startGame('solo') },
-      { label: '対戦', primary: true, onClick: showBattleMenu }
+      { label: '対戦', primary: true, onClick: showBattleMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
 
@@ -656,6 +676,7 @@
       { label: 'CPU戦', primary: true, onClick: () => startGame('cpu') },
       { label: 'ローカル対戦（同じ画面）', primary: true, onClick: () => startGame('local') },
       { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() },
       { label: '戻る', primary: false, onClick: showModeSelect }
     ]);
   }

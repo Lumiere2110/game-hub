@@ -259,6 +259,22 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => HubKit.openRules(`
+  <h3>目的</h3>
+  <p>8×8の盤で、最後に<b>自分の色の石が多い方</b>が勝ちです。黒が先手で、はじめは中央に白黒2つずつ置かれています。</p>
+  <h3>ルール</h3>
+  <ul>
+    <li>相手の石を、縦・横・斜めのどれかで<b>自分の石ではさめる場所</b>にだけ置けます。</li>
+    <li>置くと、はさんだ相手の石がすべて自分の色にひっくり返ります（何方向でも同時にひっくり返ります）。</li>
+    <li>置ける場所がないときは<b>パス</b>になり、相手の番になります（自動で進みます）。</li>
+    <li>2人とも置けなくなったら終了です。石の数を数えて、多い方が勝ちです。</li>
+  </ul>
+  <h3>操作</h3>
+  <p>黄色いドットが置ける場所です。クリックすると石を置きます。</p>`, 'オセロのルール'));
+</script>
 <script>
 (() => {
   const EMPTY = 0, BLACK = 1, WHITE = 2;
@@ -639,7 +655,8 @@
     showOverlay('オセロ', '対戦モードを選んでください', [
       { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', BLACK) },
       { label: 'CPU戦', primary: true, onClick: showColorSelect },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu }
+      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
 

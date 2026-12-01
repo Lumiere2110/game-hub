@@ -158,6 +158,37 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => {
+  const O = [[-1,0],[1,0],[0,-1],[0,1]], D = [[-1,-1],[-1,1],[1,-1],[1,1]];
+  HubKit.openRules(`
+    <h3>目的</h3>
+    <p>9×9の盤で戦う、駒を<b>重ねられる</b>オリジナルの戦略ゲームです。相手の<b>帥</b>を取るか、相手が動かせる駒がなくなったら勝ちです。先手から交互に1手ずつ動かします。</p>
+    <h3>駒の動き</h3>
+    ${HubKit.legend()}
+    ${HubKit.pieces([
+      { name: '帥（すい）', steps: [...O, ...D], note: 'まわり8マスに1マス。取られたら負け' },
+      { name: '将（しょう）', slides: O, steps: D, note: '縦・横に何マスでも＋斜めに1マス' },
+      { name: '弓（ゆみ）', slides: O, note: '縦・横に何マスでも' },
+      { name: '侍（さむらい）', steps: [[-1,-1],[-1,0],[-1,1],[1,-1],[1,1]], note: '前3方向と斜め後ろに1マス' },
+      { name: '忍（しのび）', steps: D, jumps: [[-2,-2],[-2,2],[2,-2],[2,2]], note: '斜めに1マス、または斜めに2マス跳ぶ（間の駒を飛び越えられる）' },
+      { name: '馬（うま）', jumps: [[-2,-1],[-2,1]], note: '2つ前の左右へ跳ぶ' },
+      { name: '兵（へい）', steps: [[-1,0]], note: '前に1マス' },
+      { name: '砦（とりで）', note: '動けない。壁として使う駒' }
+    ])}
+    <h3>重ねるルール</h3>
+    <ul>
+      <li>自分の駒があるマスに動くと、その上に<b>重なり</b>ます。1マスには<b>3段まで</b>重ねられます。</li>
+      <li>相手の駒があるマスに動くと、<b>一番上の駒だけ</b>を取って、その上に乗ります（下の駒は取られずに残ります）。</li>
+      <li>動かせるのは各マスの<b>一番上の駒だけ</b>です。下に隠れた駒は動けず、取られることもありません。</li>
+      <li>何マスでも動ける駒（将・弓）は、途中に駒があるとそこで止まります（そのマスに重ねる・取ることはできます）。</li>
+    </ul>
+    <h3>操作</h3>
+    <p>駒をクリックして選び、光ったマスをクリックすると動きます。</p>`, '軍議のルール');
+});
+</script>
 <script>
 (() => {
   // ================= Core engine (original ruleset inspired by the anime's stacking board game) =================
@@ -504,7 +535,8 @@
     showOverlay('軍議', '対戦モードを選んでください', [
       { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', 's') },
       { label: 'CPU戦', primary: true, onClick: showColorSelect },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu }
+      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
 

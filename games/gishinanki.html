@@ -178,6 +178,36 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => HubKit.openRules(`
+  <h3>概要</h3>
+  <p>2人用の人狼推理ゲームです。それぞれ<b>役職カード</b>を1枚受け取り、相手の正体を推理して、最後に<b>「留まる」か「立ち去る」</b>かを選びます。</p>
+  <h3>役職</h3>
+  <ul>
+    <li><b>生存者</b>（人間）：ふつうの人間。</li>
+    <li><b>人間不信</b>（人間）：人間だが、相手にカードを要求することも、要求されて渡すこともできない。</li>
+    <li><b>人狼</b>（人狼）：人間を襲いたい。</li>
+    <li><b>愚者</b>（追加ルール）：はじめは正体が決まっていない。カードを2枚持つと、山札から引いた役職に正体が決まる。</li>
+    <li><b>幽霊</b>（追加ルール）：相手が判断を間違えると勝つ。</li>
+  </ul>
+  <p>山札は基本セット（生存者3・人間不信2・人狼2の7枚）。「愚者を追加」「幽霊を追加」を選ぶと8枚になります。</p>
+  <h3>話し合い（3分）</h3>
+  <ul>
+    <li><b>山札から引く</b>：手札が2枚未満なら1枚引けます。引いたカードは相手の役職ではない手がかりになります（中身は自分だけ見られます）。</li>
+    <li><b>相手に要求する</b>：自分の手札が1枚以下のとき、相手の手札を1枚指定して「ちょうだい」と頼めます。相手は渡すか断るか選べます。</li>
+    <li>会話で相手の正体をさぐりましょう。「議論を終了する提案」をして2人とも賛成すると、時間前でも終わります。</li>
+  </ul>
+  <h3>判断と勝敗</h3>
+  <ul>
+    <li>話し合いが終わったら、それぞれ<b>留まる</b>か<b>立ち去る</b>かを選びます。</li>
+    <li><b>人間どうし</b>：2人とも留まれば2人とも勝ち。それ以外は2人とも負け。</li>
+    <li><b>人狼どうし</b>：2人とも立ち去れば2人とも勝ち。それ以外は2人とも負け。</li>
+    <li><b>人間と人狼</b>：2人の選択が<b>同じなら人狼の勝ち</b>、違えば人間の勝ち。</li>
+    <li><b>幽霊がいるとき</b>：相手が人間で立ち去る、または人狼で留まると幽霊の勝ち。それ以外は相手の勝ち。</li>
+  </ul>`, 'ギシンアンキのルール'));
+</script>
 <script>
 (() => {
   // ================= Core engine (validated: win table, request eligibility, fool resolution) =================
@@ -304,7 +334,8 @@
     showOverlay('ギシンアンキ', '2人用の人狼推理ゲームです。留まるか立ち去るか、相手の反応を読み合いましょう。', [
       { label: '対人戦（同じ画面）', primary: true, onClick: () => showVariantSelect('local') },
       { label: 'CPU戦', primary: true, onClick: () => showVariantSelect('cpu') },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: () => showVariantSelect('online') }
+      { label: 'オンライン対戦（別のPC）', primary: true, onClick: () => showVariantSelect('online') },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
   function showVariantSelect(selectedMode) {

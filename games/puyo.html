@@ -166,6 +166,25 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => HubKit.openRules(`
+  <h3>目的</h3>
+  <p>2つ1組で落ちてくるぷよを積み、<b>同じ色を4つ以上</b>縦横につなげると消えます。消えたあとに上のぷよが落ちて、また4つつながると<b>連鎖</b>になり、高得点です。</p>
+  <h3>ルール</h3>
+  <ul>
+    <li>斜めはつながりません。縦か横でくっついている同じ色だけが数えられます。</li>
+    <li>連鎖の数が多いほど、1回で消えたときより得点が大きく増えます。</li>
+    <li>左から3列目の一番上（ぷよが出てくる場所）がふさがると負けです。</li>
+    <li><b>対戦</b>：消したときの得点に応じて、相手に<b>おじゃまぷよ</b>（灰色）を降らせます。おじゃまぷよは、となりで色ぷよが消えると一緒に消えます。</li>
+  </ul>
+  <h3>操作（1人・CPU戦・オンライン）</h3>
+  <p>← → 移動 ／ ↓ ソフトドロップ ／ ↑ 回転 ／ Space ハードドロップ（一気に落とす）</p>
+  <h3>操作（同じ画面で2人）</h3>
+  <p>左の人：A D 移動 ／ S ソフトドロップ ／ W 回転 ／ F ハードドロップ<br>
+     右の人：← → 移動 ／ ↓ ソフトドロップ ／ ↑ 回転 ／ Enter ハードドロップ</p>`, 'ぷよぷよのルール'));
+</script>
 <script>
 (() => {
   // ================= Core Puyo engine (validated: rotation/kick, gravity, chain pop, scoring, ojama) =================
@@ -650,7 +669,8 @@
     hintText.textContent = '';
     showOverlay('ぷよぷよ', 'ソロプレイか対戦か選んでください', [
       { label: 'ソロプレイ', primary: true, onClick: () => startGame('solo') },
-      { label: '対戦', primary: true, onClick: showBattleMenu }
+      { label: '対戦', primary: true, onClick: showBattleMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
   function showBattleMenu() {
@@ -658,6 +678,7 @@
       { label: 'CPU戦', primary: true, onClick: () => startGame('cpu') },
       { label: 'ローカル対戦（同じ画面）', primary: true, onClick: () => startGame('local') },
       { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() },
       { label: '戻る', primary: false, onClick: showModeSelect }
     ]);
   }

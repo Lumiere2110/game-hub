@@ -227,6 +227,36 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
+<script>
+// ルール説明（common.js の HubKit を使う）
+HubKit.onRules(() => {
+  const O = [[-1,0],[1,0],[0,-1],[0,1]], D = [[-1,-1],[-1,1],[1,-1],[1,1]];
+  HubKit.openRules(`
+    <h3>目的</h3>
+    <p>相手の<b>キング</b>を<b>チェックメイト</b>（どこへ逃げても取られる状態）にしたら勝ちです。白が先手です。</p>
+    <h3>駒の動き</h3>
+    ${HubKit.legend()}
+    ${HubKit.pieces([
+      { name: 'キング', steps: [...O, ...D], note: 'まわり8マスに1マスずつ。取られるマスには動けない' },
+      { name: 'クイーン', slides: [...O, ...D], note: '縦・横・斜めに何マスでも' },
+      { name: 'ルーク', slides: O, note: '縦・横に何マスでも' },
+      { name: 'ビショップ', slides: D, note: '斜めに何マスでも' },
+      { name: 'ナイト', jumps: [[-2,-1],[-2,1],[2,-1],[2,1],[-1,-2],[-1,2],[1,-2],[1,2]], note: 'L字に跳ぶ。間の駒を飛び越えられる' },
+      { name: 'ポーン', steps: [[-1,0],[-2,0]], jumps: [[-1,-1],[-1,1]], note: '前に1マス（最初だけ2マスも可）。駒を取るときだけ斜め前（オレンジ）' }
+    ])}
+    <h3>特別なルール</h3>
+    <ul>
+      <li><b>プロモーション</b>：ポーンが一番奥まで進むと、クイーン・ルーク・ビショップ・ナイトのどれかに変わります。</li>
+      <li><b>キャスリング</b>：キングとルークがまだ一度も動いておらず、間に駒がなく、キングがチェックされていない・通るマスが攻撃されていないとき、キングを2マス横に動かし、ルークをキングの反対側へ移せます。</li>
+      <li><b>アンパッサン</b>：相手のポーンが2マス進んで自分のポーンの真横に来た直後だけ、通り過ぎたマスへ斜めに進んでそのポーンを取れます。</li>
+      <li><b>チェック</b>：キングが取られそうな状態。必ずチェックを外す手を指さなければいけません。</li>
+      <li><b>引き分け</b>：動かせる手がないのにチェックされていない（ステイルメイト）、または50手の間に駒取りもポーンの移動もないとき。</li>
+    </ul>
+    <h3>操作</h3>
+    <p>駒をクリックして選び、光ったマスをクリックすると動きます。</p>`, 'チェスのルール');
+});
+</script>
 <script>
 (() => {
   // ================= Core chess engine (verified via perft) =================
@@ -723,7 +753,8 @@
     showOverlay('チェス', '対戦モードを選んでください', [
       { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', 'w') },
       { label: 'CPU戦', primary: true, onClick: showColorSelect },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu }
+      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'ルール説明', primary: false, onClick: () => HubKit.showRules() }
     ]);
   }
 

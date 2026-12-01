@@ -162,6 +162,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="common.js"></script>
 <script>
 (() => {
   const SUITS = ['S', 'H', 'D', 'C'];
@@ -554,11 +555,12 @@
     showOverlay('ブラックジャック', 'ディーラーより21に近づけよう。21を超えたら負け！', [
       { label: 'ひとりで遊ぶ', primary: true, onClick: () => { mode = 'solo'; myId = 'me'; seats = [{ id: 'me', name: 'あなた' }]; hideOverlay(); newTable(); } },
       { label: 'オンラインで同じテーブル', primary: true, onClick: showOnlineMenu },
-      { label: '遊び方', primary: false, onClick: showRules }
+      { label: 'ルール説明', primary: false, onClick: showRules }
     ]);
   }
+  HubKit.onRules(() => showRules());
   function showRules() {
-    showOverlay('遊び方', '', [{ label: '戻る', primary: true, onClick: showModeSelect }], `
+    HubKit.openRules(`
       <ul class="rules">
         <li>カードの合計を21に近づけ、ディーラーより大きければ勝ち。21を超えると「バースト」で負けです。</li>
         <li>2〜10はそのまま、J・Q・Kは10、Aは1か11の都合のよい方で数えます。</li>
