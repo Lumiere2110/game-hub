@@ -211,17 +211,22 @@
     if (!ov) return;
     const title = document.getElementById('overlay-title');
     let lastTitle = '';
+    // 注意：classList.remove は、そのクラスがなくても「変更」として通知される。
+    // 自分で変えたクラスの通知まで拾うと無限ループになる（ゲームが固まる）ので、
+    // ないクラスは消さない＋自分の変更の通知は takeRecords() で捨てる。
+    const drop = (...cls) => { for (const c of cls) if (ov.classList.contains(c)) ov.classList.remove(c); };
     const play = () => {
-      if (!ov.classList.contains('show') && getComputedStyle(ov).display === 'none') { ov.classList.remove('hk-in', 'hk-win', 'hk-lose'); lastTitle = ''; return; }
+      if (!ov.classList.contains('show') && getComputedStyle(ov).display === 'none') { drop('hk-in', 'hk-win', 'hk-lose'); lastTitle = ''; return; }
       const t = title ? title.textContent.trim() : '';
       if (t === lastTitle && ov.classList.contains('hk-in')) return;
       lastTitle = t;
-      ov.classList.remove('hk-win', 'hk-lose');
+      drop('hk-win', 'hk-lose');
       replay(ov, 'hk-in');
       if (LOSE.test(t)) { ov.classList.add('hk-lose'); fx.shake(); }
       else if (WIN.test(t) && !/引き分け/.test(t)) { ov.classList.add('hk-win'); fx.confetti(); }
     };
-    new MutationObserver(play).observe(ov, { attributes: true, attributeFilter: ['class', 'style'], childList: true, subtree: true, characterData: true });
+    const mo = new MutationObserver(() => { play(); mo.takeRecords(); });
+    mo.observe(ov, { attributes: true, attributeFilter: ['class', 'style'], childList: true, subtree: true, characterData: true });
     play();
   }
   function setupScores() {
@@ -238,16 +243,18 @@
       fx.bump(el, v < prev);
     };
     const scan = root => { (root.matches && root.matches(SCORE_SEL) ? [root] : []).concat(root.querySelectorAll ? [...root.querySelectorAll(SCORE_SEL)] : []).forEach(el => { if (!el.closest('#hk-rules, #overlay')) check(el); }); };
+    // 画面の書き換えが多いゲームでも重くならないよう、変更はまとめて1フレームに1回だけ調べる
+    let pending = new Set(), queued = false;
+    const flush = () => { queued = false; const t = pending; pending = new Set(); t.forEach(el => { if (el.isConnected) scan(el); }); };
     new MutationObserver(muts => {
-      const targets = new Set();
       for (const m of muts) {
-        let n = m.target.nodeType === 3 ? m.target.parentElement : m.target;
-        if (!n || !n.closest) continue;
+        const n = m.target.nodeType === 3 ? m.target.parentElement : m.target;
+        if (!n || !n.closest || n.closest('.hk-confetti, .hk-float, #hk-flash, #hk-rules')) continue;
         const s = n.closest(SCORE_SEL);
-        if (s) targets.add(s);
-        m.addedNodes.forEach(a => { if (a.nodeType === 1) targets.add(a); });
+        if (s) pending.add(s);
+        m.addedNodes.forEach(a => { if (a.nodeType === 1 && !a.classList.contains('hk-confetti') && !a.classList.contains('hk-float')) pending.add(a); });
       }
-      targets.forEach(scan);
+      if (pending.size && !queued) { queued = true; setTimeout(flush, 100); }
     }).observe(document.body, { childList: true, subtree: true, characterData: true });
     scan(document.body);
   }
