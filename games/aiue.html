@@ -302,7 +302,9 @@
     if (mode === 'online' && !isHost) { if (conn) conn.send({ type: 'act', action: a }); return; }
     if (applyAction(mode === 'online' ? mySeat() : -1, a)) afterChange();
   }
-  function applyAction(seat, a) {
+  // 一手戻る（common.js）：手を進める前後の状態を記録する
+  function applyAction(x, y) { HubUndo.before((players[x] && players[x].id)); const r = applyAction__raw(x, y); HubUndo.after(r); return r; }
+  function applyAction__raw(seat, a) {
     if (!G) return false;
     if (a.type === 'word') return submitWord(mode === 'local' ? a.seat : seat, a.text);
     if (a.type === 'attack') return attack(mode === 'local' ? G.turn : seat, String(a.ch || ''));
@@ -518,7 +520,7 @@
     ], `<div id="room-code">${roomCode}</div><div class="member-list">${players.map(p => esc(p.name)).join('<br>')}</div>${themeHtml()}`);
     bindTheme();
   }
-  function onHostData(c, data) {
+  function onHostData(c, data) { if (HubUndo.handle(data, c.peer)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'hello') {
       if (G || players.length >= 5) { c.send({ type: 'full' }); return; }
@@ -571,7 +573,7 @@
     });
     peer.on('error', () => { if (!V) errorOverlay('コードが正しいか、ホストが待機しているか確認してください。'); });
   }
-  function onGuestData(data) {
+  function onGuestData(data) { if (HubUndo.handle(data, null)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'lobby') {
       showOverlay('参加しました', 'ホストの開始を待っています', [
@@ -599,6 +601,14 @@
   $('back-btn').addEventListener('click', showModeSelect);
   window.addEventListener('beforeunload', cleanupPeer);
   showModeSelect();
+  // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
+  HubUndo.setup({
+    get: () => G, set: s => { G = s; }, refresh: () => afterChange(),
+    mode: () => mode, isHost: () => isHost, myId: () => myId,
+    people: () => players.map(p => ({ id: p.id, name: p.name, cpu: !!p.cpu || /^cpu/i.test(String(p.id)) })),
+    sendToHost: m => { if (conn) { try { conn.send(m); } catch (e) {} } },
+    sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
+  });
 })();
 </script>
 </body>

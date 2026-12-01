@@ -546,7 +546,7 @@ HubKit.onRules(() => HubKit.openRules(`
     applyMove(move);
   }
 
-  function applyMove(move, broadcast = true) {
+  function applyMove(move, broadcast = true) { HubUndo.push(current);
     const mover = current;
     board = applyMoveToBoard(board, move, current);
     current = opponent(current);
@@ -576,7 +576,7 @@ HubKit.onRules(() => HubKit.openRules(`
     if (mode === 'cpu' && current === aiColor) {
       setBoardDisabled(true);
       clearHints();
-      setTimeout(doAIMove, 1000);
+      setTimeout(() => { if (gameActive && mode === 'cpu' && current === aiColor) doAIMove(); }, 1000);
     } else if (mode === 'online' && current !== humanColor) {
       setBoardDisabled(true);
       clearHints();
@@ -705,7 +705,7 @@ HubKit.onRules(() => HubKit.openRules(`
     }
   }
 
-  function handleRemoteData(data) {
+  function handleRemoteData(data) { if (HubUndo.handle(data)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'move') {
       const move = currentMoves.find(m => m.r === data.r && m.c === data.c);
@@ -802,7 +802,7 @@ HubKit.onRules(() => HubKit.openRules(`
     });
   }
 
-  function startGame(selectedMode, chosenHumanColor) {
+  function startGame(selectedMode, chosenHumanColor) { HubUndo.reset();
     mode = selectedMode;
     humanColor = chosenHumanColor;
     aiColor = opponent(humanColor);
@@ -820,6 +820,17 @@ HubKit.onRules(() => HubKit.openRules(`
   window.addEventListener('beforeunload', cleanupPeer);
 
   showModeSelect();
+  // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
+  HubUndo.setup({
+    peer: true,
+    get: () => (gameActive ? ({ board, current }) : null),
+    set: s => { board = s.board; current = s.current; gameActive = true; hideOverlay(); },
+    refresh: () => { renderBoard(); updateHUD(); proceedTurn(); },
+    mode: () => mode === 'online' ? 'online' : 'local', isHost: () => false, myId: () => humanColor,
+    people: () => [[BLACK,'黒'],[WHITE,'白']].map(([id, name]) => ({ id, name: mode === 'cpu' ? (id === aiColor ? 'CPU' : 'あなた') : name, cpu: mode === 'cpu' && id === aiColor })),
+    active: () => gameActive && !document.getElementById('overlay').classList.contains('show'),
+    sendPeer: m => { if (conn) { try { conn.send(m); } catch (e) {} } }
+  });
 })();
 </script>
 </body>

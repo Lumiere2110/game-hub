@@ -748,6 +748,7 @@
       let ev = item.ev;
       if (item.action) ev = validate(item.action, item.from);
       if (!ev) continue;
+      if (isAuthority()) HubUndo.push(undoId(G.turn), item.from === 'sys'); // 一手戻る用に、この手の前の状態を記録
       if (mode === 'online' && isHost) broadcast({ type: 'ev', ev });
       busy = true;
       const tok = gameToken;
@@ -869,7 +870,7 @@
   }
 
   function startGame(newSeats) {
-    resetRuntime();
+    resetRuntime(); HubUndo.reset();
     seats = newSeats.map(s => ({ ...s }));
     const act = activeSeats();
     G = {
@@ -1108,6 +1109,7 @@
   }
 
   function onHostData(c, data) {
+    if (HubUndo.handle(data, c.peer)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'act' && inGame && data.action) {
       queue.push({ action: data.action, from: c.peer });
@@ -1172,6 +1174,8 @@
   }
 
   function onGuestData(data) {
+    if (HubUndo.handle(data, null)) return;
+    if (data && data.type === 'hk-state') { if (!inGame) return; resetRuntime(); G = data.G; stateVersion++; layoutTokens(); showDiceFace(G.dice || 6); updateUI(); return; }
     if (!data || typeof data !== 'object') return;
     if (data.type === 'lobby') {
       seats = data.seats;
@@ -1219,6 +1223,23 @@
   buildHUD();
   buildBoard();
   showModeSelect();
+  // 一手戻る（common.js）：席ごとのid（同じ画面なら席番号、オンラインなら持ち主）
+  function undoId(i) { const s = seats[i]; if (!s || s.kind !== 'human') return 'cpu' + i; return mode === 'online' ? s.owner : 'seat' + i; }
+  HubUndo.setup({
+    get: () => (inGame ? G : null),
+    set: s => { resetRuntime(); G = s; stateVersion++; },
+    refresh: () => {
+      layoutTokens(); showDiceFace(G.dice || 6); updateUI();
+      if (mode === 'online' && isHost) broadcast({ type: 'hk-state', G });
+      log(`${seatLabel(G.turn)}の番から再開します`);
+      afterChange();
+    },
+    mode: () => mode, isHost: () => isHost, myId: () => (mode === 'online' ? myId : 'seat0'),
+    active: () => inGame && G && G.phase !== 'over',
+    people: () => seats.map((s, i) => ({ id: undoId(i), name: seatLabel(i), cpu: s.kind !== 'human' })).filter((p, i) => seats[i].kind !== 'none'),
+    sendToHost: m => { if (conn) { try { conn.send(m); } catch (e) {} } },
+    sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
+  });
 })();
 </script>
 </body>

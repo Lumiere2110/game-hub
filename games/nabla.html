@@ -461,7 +461,9 @@
     try { const msgs = execMove(C, seat, m); return { ok: true, S: C, msgs }; }
     catch (e) { if (e instanceof MathErr) return { ok: false, err: e.message }; throw e; }
   }
-  function doMove(seat, m) {
+  // 一手戻る（common.js）：手を進める前後の状態を記録する
+  function doMove(x, y) { HubUndo.before((players[x] && players[x].id)); const r = doMove__raw(x, y); HubUndo.after(r); return r; }
+  function doMove__raw(seat, m) {
     if (!G || G.phase !== 'play' || seat !== G.turn) return { ok: false, err: 'あなたの番ではありません' };
     // 積分は1ターンに2回まで続けて使える：1回目の積分ではターンが終わらない
     const isInt = m.type === 'apply' && G.hands[seat][m.card] === 'int';
@@ -933,7 +935,7 @@
       { label: 'キャンセル', primary: false, onClick: showModeSelect }
     ], `<div id="room-code">${roomCode}</div><div class="member-list">${players.map(p => esc(p.name)).join('<br>')}</div>`);
   }
-  function onHostData(c, data) {
+  function onHostData(c, data) { if (HubUndo.handle(data, c.peer)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'hello') {
       if (G || players.length >= 2) { c.send({ type: 'full' }); return; }
@@ -972,7 +974,7 @@
     });
     peer.on('error', () => { if (!V) errorOverlay('コードが正しいか、ホストが待機しているか確認してください。'); });
   }
-  function onGuestData(data) {
+  function onGuestData(data) { if (HubUndo.handle(data, null)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'lobby') {
       showOverlay('参加しました', 'ホストの開始を待っています', [
@@ -1003,5 +1005,13 @@
   window.addEventListener('beforeunload', cleanupPeer);
   window.__nabla = { deriv, integ, mul, div, sqrtF, invF, logF, limitF, fmt, BASIS, T };
   showModeSelect();
+  // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
+  HubUndo.setup({
+    get: () => G, set: s => { G = s; clearTimeout(cpuTimer); }, refresh: () => afterChange(),
+    mode: () => mode, isHost: () => isHost, myId: () => myId,
+    people: () => players.map(p => ({ id: p.id, name: p.name, cpu: !!p.cpu || /^cpu/i.test(String(p.id)) })),
+    sendToHost: m => { if (conn) { try { conn.send(m); } catch (e) {} } },
+    sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
+  });
 })();
 </script>

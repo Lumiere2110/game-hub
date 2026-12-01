@@ -72,6 +72,21 @@
   @keyframes hk-fall { to { transform: translate(var(--dx), 110vh) rotate(var(--rot)); } }
   @keyframes hk-floatup { 0% { opacity: 0; transform: translate(-50%, 0) scale(0.7); } 20% { opacity: 1; transform: translate(-50%, -10px) scale(1.1); } 100% { opacity: 0; transform: translate(-50%, -60px) scale(1); } }
   @media (prefers-reduced-motion: reduce) { #overlay.hk-in, #overlay.hk-in *, .hk-bump, .hk-down, .hk-shake, .hk-confetti { animation: none !important; } }
+  /* ---- 一手戻る：確認ダイアログとお知らせ ---- */
+  #hk-dialog { position: fixed; inset: 0; z-index: 1100; display: none; align-items: center; justify-content: center; background: rgba(5,7,15,0.7); padding: 16px; }
+  #hk-dialog.show { display: flex; animation: hk-fade 0.2s ease-out; }
+  #hk-dialog .hk-dbox { width: 380px; max-width: 100%; background: #121733; border: 1px solid #3a4278; border-radius: 16px; padding: 20px; text-align: center;
+    color: #dfe4ff; font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; box-shadow: 0 20px 60px rgba(0,0,0,0.6); animation: hk-rise 0.25s ease-out; }
+  #hk-dialog h3 { margin: 0 0 8px; font-size: 18px; color: #ffe066; }
+  #hk-dialog p { margin: 0 0 14px; font-size: 14px; line-height: 1.7; color: #c9d0f5; }
+  #hk-dialog .hk-dbtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  #hk-dialog button { border: 1px solid #6ea8ff; background: transparent; color: #eef0ff; padding: 8px 18px; border-radius: 999px; font-size: 14px; cursor: pointer; }
+  #hk-dialog button.p { background: linear-gradient(180deg, #5a6bff, #3444c4); border-color: transparent; }
+  #hk-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 1200; background: rgba(18,23,51,0.95); color: #eef0ff;
+    border: 1px solid #3a4278; padding: 10px 18px; border-radius: 999px; font-size: 14px; pointer-events: none; opacity: 0; transition: opacity 0.25s; max-width: 92vw; text-align: center;
+    font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; }
+  #hk-toast.show { opacity: 1; }
+  .hk-btn:disabled { opacity: 0.4; cursor: default; }
   @keyframes hk-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes hk-rise { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
   `;
@@ -260,4 +275,210 @@
   }
   function setupFx() { setupOverlay(); setupScores(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupFx); else setTimeout(setupFx, 0);
+
+  // ===================================================================
+  //  ダイアログとお知らせ（一手戻るの同意などで使う）
+  // ===================================================================
+  let dlg = null, toastEl = null, toastTimer = null;
+  HubKit.dialog = (title, text, buttons) => {
+    if (!dlg) { dlg = document.createElement('div'); dlg.id = 'hk-dialog'; document.body.appendChild(dlg); }
+    dlg.innerHTML = '<div class="hk-dbox"><h3></h3><p></p><div class="hk-dbtns"></div></div>';
+    dlg.querySelector('h3').textContent = title;
+    dlg.querySelector('p').textContent = text;
+    const box = dlg.querySelector('.hk-dbtns');
+    for (const b of buttons) {
+      const e = document.createElement('button');
+      e.textContent = b.label;
+      if (b.primary) e.className = 'p';
+      e.addEventListener('click', () => { HubKit.closeDialog(); if (b.onClick) b.onClick(); });
+      box.appendChild(e);
+    }
+    dlg.classList.add('show');
+  };
+  HubKit.closeDialog = () => { if (dlg) dlg.classList.remove('show'); };
+  HubKit.toast = (text, ms = 2600) => {
+    if (!toastEl) { toastEl = document.createElement('div'); toastEl.id = 'hk-toast'; document.body.appendChild(toastEl); }
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+  };
+
+  // ===================================================================
+  //  一手戻る
+  //   ゲーム側は HubUndo.setup(adapter) を呼び、手を進める関数の前後で
+  //   HubUndo.before(手を打った人のid) / HubUndo.after(成功したか) を呼ぶ。
+  //   戻すには「押した本人を除く人間のプレイヤー」の過半数の同意がいる。CPU は数えない
+  //   （CPU と1対1なら、同意する人がいないのでそのまま戻る＝CPU は必ず同意）。
+  //   adapter: get() / set(state) / refresh() / mode() / isHost() / myId()
+  //            people() → [{id,name,cpu}] / sendToHost(msg) / sendTo(id,msg)
+  //            peer: true なら2人が対等につながるゲーム（盤ゲーム）。sendPeer(msg) を使う
+  //            active() → 今戻せる状態か（省略時は結果画面などが出ていないとき）
+  // ===================================================================
+  const HubUndo = window.HubUndo = (() => {
+    let A = null, hist = [], pend = null, depth = 0, vote = null, gameTag = null, ubtn = null;
+    const MAX = 80;
+    const isLocal = () => A.mode() !== 'online';
+    const authority = () => !A.peer && (isLocal() || A.isHost());
+    const person = id => A.people().find(p => p.id === id);
+    const nameOf = id => { const p = person(id); return p ? p.name : '？'; };
+    const humans = () => A.people().filter(p => !p.cpu);
+    const overlayOpen = () => { const o = document.getElementById('overlay'); return o && (o.classList.contains('show') || getComputedStyle(o).display !== 'none'); };
+    const active = () => A && (A.active ? A.active() : !overlayOpen());
+
+    function ensureBtn() {
+      if (ubtn || !document.body) return;
+      ubtn = document.createElement('button');
+      ubtn.className = 'hk-btn';
+      ubtn.id = 'hk-undo-btn';
+      ubtn.textContent = '↶ 一手戻る';
+      ubtn.addEventListener('click', e => { e.stopPropagation(); request(); });
+      const bar = document.getElementById('topbar-right');
+      if (bar) bar.insertBefore(ubtn, bar.firstChild);
+      else { ubtn.classList.add('hk-float'); ubtn.style.right = '110px'; document.body.appendChild(ubtn); }
+    }
+    // ---- 記録（手を進める側だけが持つ） ----
+    function before(actorId) {
+      if (!A || depth++ > 0) return;
+      const g = A.get();
+      if (!g || (!authority() && !A.peer)) { pend = null; return; }
+      if (A.tag) { const t = A.tag(); if (t !== gameTag) { gameTag = t; hist = []; } }
+      else if (!g.__hk) { g.__hk = Math.random().toString(36).slice(2, 8); hist = []; }
+      pend = { s: JSON.stringify(g), actor: actorId };
+    }
+    function after(ok) {
+      if (!A || --depth > 0) return;
+      depth = 0;
+      const p = pend; pend = null;
+      if (!p || ok === false || (ok && ok.ok === false)) return;
+      const g = A.get();
+      if (!g || JSON.stringify(g) === p.s) return;
+      const who = person(p.actor);
+      hist.push({ s: p.s, actor: p.actor, human: !(who && who.cpu) });
+      if (hist.length > MAX) hist.shift();
+      if (vote) { finish(false, '投票中に手が進んだので、一手戻るは取り消されました'); }
+    }
+    function target() { for (let i = hist.length - 1; i >= 0; i--) if (hist[i].human) return i; return -1; }
+    function applyUndo() {
+      const i = target();
+      if (i < 0) return false;
+      const s = hist[i].s;
+      hist.length = i;
+      A.set(JSON.parse(s));
+      A.refresh();
+      return true;
+    }
+    // ---- 頼む ----
+    function request() {
+      if (!A) return;
+      if (!active()) { HubKit.toast('ゲームのプレイ中だけ使えます'); return; }
+      if (A.peer) {
+        if (target() < 0) { HubKit.toast('戻せる手がありません'); return; }
+        if (A.mode() === 'online') { A.sendPeer({ type: 'hk-undo', op: 'ask', name: 'あいて' }); HubKit.toast('相手の同意を待っています…', 8000); return; }
+        return localVote();
+      }
+      if (isLocal()) return localVote();
+      if (A.isHost()) startVote(A.myId());
+      else { A.sendToHost({ type: 'hk-undo', op: 'req' }); HubKit.toast('ほかのプレイヤーの同意を待っています…', 8000); }
+    }
+    // 同じ画面で遊んでいるとき：押した人を選んでもらい、ほかの人に順に聞く
+    function localVote() {
+      if (target() < 0) { HubKit.toast('戻せる手がありません'); return; }
+      const hs = humans();
+      if (hs.length <= 1) { applyUndo(); HubKit.toast('一手戻しました'); return; }
+      HubKit.dialog('一手戻る', '戻したい人はだれですか？', hs.map(h => ({ label: h.name, primary: true, onClick: () => askEach(h.id) })).concat([{ label: 'やめる' }]));
+    }
+    function askEach(reqId) {
+      const voters = humans().filter(h => h.id !== reqId);
+      const need = Math.floor(voters.length / 2) + 1;
+      let yes = 0, no = 0, i = 0;
+      const next = () => {
+        if (yes >= need) { applyUndo(); HubKit.toast(`賛成 ${yes} 人で一手戻しました`); return; }
+        if (no > voters.length - need) { HubKit.toast(`反対が多かったので戻しませんでした（賛成 ${yes} ／ 反対 ${no}）`); return; }
+        const v = voters[i++];
+        HubKit.dialog(`${v.name}さんに確認`, `${nameOf(reqId)}さんが「一手戻る」を希望しています。賛成しますか？（${need}人の賛成で戻ります）`, [
+          { label: '賛成', primary: true, onClick: () => { yes++; next(); } },
+          { label: '反対', onClick: () => { no++; next(); } }
+        ]);
+      };
+      next();
+    }
+    // オンライン（ホストが集計する）
+    function startVote(reqId) {
+      const tell = (id, text) => { if (id === A.myId()) HubKit.toast(text); else A.sendTo(id, { type: 'hk-undo', op: 'info', text }); };
+      if (vote) { tell(reqId, 'いまは別の「一手戻る」の投票中です'); return; }
+      if (target() < 0) { tell(reqId, '戻せる手がありません'); return; }
+      const voters = humans().filter(h => h.id !== reqId);
+      if (!voters.length) { applyUndo(); broadcast('一手戻しました'); return; }
+      vote = { id: Math.random().toString(36).slice(2, 8), req: reqId, voters: voters.map(v => v.id), need: Math.floor(voters.length / 2) + 1, yes: new Set(), no: new Set() };
+      const text = `${nameOf(reqId)}さんが「一手戻る」を希望しています。賛成しますか？（${vote.need}人の賛成で戻ります）`;
+      for (const id of vote.voters) {
+        if (id === A.myId()) showAsk(vote.id, text, yes => castVote(vote && vote.id, A.myId(), yes));
+        else A.sendTo(id, { type: 'hk-undo', op: 'ask', vid: vote.id, text });
+      }
+      tell(reqId, 'ほかのプレイヤーの同意を待っています…');
+    }
+    function showAsk(vid, text, answer) {
+      HubKit.dialog('一手戻る？', text, [
+        { label: '賛成', primary: true, onClick: () => answer(true) },
+        { label: '反対', onClick: () => answer(false) }
+      ]);
+    }
+    function castVote(vid, voterId, yes) {
+      if (!vote || vote.id !== vid || !vote.voters.includes(voterId)) return;
+      (yes ? vote.yes : vote.no).add(voterId);
+      (yes ? vote.no : vote.yes).delete(voterId);
+      const y = vote.yes.size, n = vote.no.size, total = vote.voters.length;
+      if (y >= vote.need) finish(true, `賛成 ${y} 人で一手戻しました`);
+      else if (n > total - vote.need) finish(false, `反対が多かったので戻しませんでした（賛成 ${y} ／ 反対 ${n}）`);
+    }
+    function finish(ok, text) {
+      vote = null;
+      if (ok) applyUndo();
+      broadcast(text, true);
+    }
+    function broadcast(text, close) {
+      HubKit.toast(text);
+      if (close) HubKit.closeDialog();
+      for (const p of A.people()) if (!p.cpu && p.id !== A.myId()) A.sendTo(p.id, { type: 'hk-undo', op: 'result', text });
+    }
+    // ---- 受信 ----
+    function handle(data, fromId) {
+      if (!A || !data || data.type !== 'hk-undo') return false;
+      const op = data.op;
+      if (A.peer) {
+        if (op === 'ask') HubKit.dialog('一手戻る？', '相手が「一手戻る」を希望しています。賛成しますか？', [
+          { label: '賛成', primary: true, onClick: () => { A.sendPeer({ type: 'hk-undo', op: 'answer', yes: true }); applyUndo(); HubKit.toast('一手戻しました'); } },
+          { label: '反対', onClick: () => A.sendPeer({ type: 'hk-undo', op: 'answer', yes: false }) }
+        ]);
+        else if (op === 'answer') { if (data.yes) { applyUndo(); HubKit.toast('相手が賛成したので一手戻しました'); } else HubKit.toast('相手が反対したので戻しませんでした'); }
+        return true;
+      }
+      if (A.isHost()) {
+        if (op === 'req') startVote(fromId);
+        else if (op === 'vote') castVote(data.vid, fromId, !!data.yes);
+      } else {
+        if (op === 'ask') showAsk(data.vid, data.text, yes => A.sendToHost({ type: 'hk-undo', op: 'vote', vid: data.vid, yes }));
+        else if (op === 'result') { HubKit.closeDialog(); HubKit.toast(data.text); }
+        else if (op === 'info') HubKit.toast(data.text);
+      }
+      return true;
+    }
+    return {
+      setup(adapter) { A = adapter; hist = []; if (document.body) ensureBtn(); else document.addEventListener('DOMContentLoaded', ensureBtn); },
+      before, after, handle, request,
+      // 盤ゲーム用：手を打つ前に今の状態を記録する（before/after の代わり）
+      push(actorId, auto) {
+        if (!A) return;
+        const g = A.get();
+        if (!g) return;
+        if (A.tag) { const t = A.tag(); if (t !== gameTag) { gameTag = t; hist = []; } }
+        const who = person(actorId);
+        hist.push({ s: JSON.stringify(g), actor: actorId, human: !auto && !(who && who.cpu) });
+        if (hist.length > MAX) hist.shift();
+      },
+      reset() { hist = []; vote = null; },
+      get size() { return hist.length; }
+    };
+  })();
 })();

@@ -422,7 +422,7 @@ HubKit.onRules(() => HubKit.openRules(`
     applyPlacement(r, c, res, true);
   }
 
-  function applyPlacement(r, c, res, broadcast) {
+  function applyPlacement(r, c, res, broadcast) { HubUndo.push(current);
     const mover = current;
     captures[mover===BLACK?'black':'white'] += res.captured;
     board = res.board;
@@ -439,7 +439,7 @@ HubKit.onRules(() => HubKit.openRules(`
   }
 
   function doPass(broadcast) {
-    if (!gameActive) return;
+    if (!gameActive) return; HubUndo.push(current);
     showPassBanner((current===BLACK?'黒':'白') + 'はパスしました');
     if (mode === 'online' && broadcast && current === humanColor && conn) conn.send({ type: 'pass' });
     passStreak++;
@@ -456,7 +456,7 @@ HubKit.onRules(() => HubKit.openRules(`
     if (!gameActive) return;
     if (mode === 'cpu' && current === aiColor) {
       setBoardDisabled(true);
-      setTimeout(doAIMove, 1000);
+      setTimeout(() => { if (gameActive && mode === 'cpu' && current === aiColor) doAIMove(); }, 1000);
     } else if (mode === 'online' && current !== humanColor) {
       setBoardDisabled(true);
     } else {
@@ -583,7 +583,7 @@ HubKit.onRules(() => HubKit.openRules(`
       ]);
     }
   }
-  function handleRemoteData(data) {
+  function handleRemoteData(data) { if (HubUndo.handle(data)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'move') {
       if (board[idx(data.r,data.c)] === EMPTY) {
@@ -681,7 +681,7 @@ HubKit.onRules(() => HubKit.openRules(`
     });
   }
 
-  function startGame(selectedMode, chosenHumanColor) {
+  function startGame(selectedMode, chosenHumanColor) { HubUndo.reset();
     mode = selectedMode;
     humanColor = chosenHumanColor;
     aiColor = opponent(humanColor);
@@ -703,6 +703,17 @@ HubKit.onRules(() => HubKit.openRules(`
   window.addEventListener('beforeunload', cleanupPeer);
 
   showModeSelect();
+  // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
+  HubUndo.setup({
+    peer: true,
+    get: () => (gameActive ? ({ board, current, history: [...history], passStreak, captures, lastMove }) : null),
+    set: s => { board = s.board; current = s.current; history = new Set(s.history); passStreak = s.passStreak; captures = s.captures; lastMove = s.lastMove; gameActive = true; hideOverlay(); },
+    refresh: () => { renderBoard(); updateHUD(); proceedTurn(); },
+    mode: () => mode === 'online' ? 'online' : 'local', isHost: () => false, myId: () => humanColor,
+    people: () => [[BLACK,'黒'],[WHITE,'白']].map(([id, name]) => ({ id, name: mode === 'cpu' ? (id === aiColor ? 'CPU' : 'あなた') : name, cpu: mode === 'cpu' && id === aiColor })),
+    active: () => gameActive && !document.getElementById('overlay').classList.contains('show'),
+    sendPeer: m => { if (conn) { try { conn.send(m); } catch (e) {} } }
+  });
 })();
 </script>
 </body>

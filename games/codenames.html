@@ -471,7 +471,9 @@
   }
 
   // 成功したら true（ホストは全員へ同期、ローカルは再描画）
-  function applyAction(action, from) {
+  // 一手戻る（common.js）：手を進める前後の状態を記録する
+  function applyAction(x, y) { HubUndo.before(y); const r = applyAction__raw(x, y); HubUndo.after(r); return r; }
+  function applyAction__raw(action, from) {
     if (!S || S.phase === 'over' || !hasPermission(from, action)) return false;
     if (action.type === 'hint') {
       if (S.phase !== 'hint') return false;
@@ -889,7 +891,7 @@
     peer.on('error', () => { if (!inGame) errorOverlay('部屋を作成できませんでした。もう一度お試しください。'); });
   }
 
-  function onHostData(c, data) {
+  function onHostData(c, data) { if (HubUndo.handle(data, c.peer)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'hello') {
       if (guests.size >= 11) { c.send({ type: 'full' }); return; }
@@ -945,7 +947,7 @@
     peer.on('error', () => { if (!inGame) errorOverlay('コードが正しいか、ホストが待機しているか確認してください。'); });
   }
 
-  function onGuestData(data) {
+  function onGuestData(data) { if (HubUndo.handle(data, null)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'sync') {
       players = data.players;
@@ -1045,6 +1047,14 @@
   window.addEventListener('beforeunload', cleanupPeer);
 
   showModeSelect();
+  // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
+  HubUndo.setup({
+    get: () => G, set: s => { G = s; }, refresh: () => afterChange(),
+    mode: () => mode, isHost: () => isHost, myId: () => myId,
+    people: () => players.map(p => ({ id: p.id, name: p.name, cpu: !!p.cpu || /^cpu/i.test(String(p.id)) })),
+    sendToHost: m => { if (conn) { try { conn.send(m); } catch (e) {} } },
+    sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
+  });
 })();
 </script>
 </body>

@@ -644,7 +644,7 @@ HubKit.onRules(() => {
     });
   }
 
-  function commitMove(move, broadcast = true) {
+  function commitMove(move, broadcast = true) { HubUndo.push(state.turn);
     const mover = state.turn;
     state = applyMove(state, move);
     lastMove = move;
@@ -709,7 +709,7 @@ HubKit.onRules(() => {
   function proceedTurn() {
     if (mode === 'cpu' && state.turn === aiColor) {
       setBoardDisabled(true);
-      setTimeout(doAIMove, 900);
+      setTimeout(() => { if (gameActive && mode === 'cpu' && state.turn === aiColor) doAIMove(); }, 900);
     } else if (mode === 'online' && state.turn !== humanColor) {
       setBoardDisabled(true);
     } else {
@@ -803,7 +803,7 @@ HubKit.onRules(() => {
     }
   }
 
-  function handleRemoteData(data) {
+  function handleRemoteData(data) { if (HubUndo.handle(data)) return;
     if (!data || typeof data !== 'object') return;
     if (data.type === 'move') {
       const moves = genLegalMoves(state);
@@ -903,7 +903,7 @@ HubKit.onRules(() => {
     });
   }
 
-  function startGame(selectedMode, chosenHumanColor) {
+  function startGame(selectedMode, chosenHumanColor) { HubUndo.reset();
     mode = selectedMode;
     humanColor = chosenHumanColor;
     aiColor = opponent(humanColor);
@@ -920,6 +920,17 @@ HubKit.onRules(() => {
   window.addEventListener('beforeunload', cleanupPeer);
 
   showModeSelect();
+  // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
+  HubUndo.setup({
+    peer: true,
+    get: () => (gameActive ? ({ state, lastMove }) : null),
+    set: s => { state = s.state; lastMove = s.lastMove; selected = null; legalFromSelected = null; gameActive = true; hideOverlay(); },
+    refresh: () => { renderBoard(); updateHUD(); proceedTurn(); },
+    mode: () => mode === 'online' ? 'online' : 'local', isHost: () => false, myId: () => humanColor,
+    people: () => [['w','白'],['b','黒']].map(([id, name]) => ({ id, name: mode === 'cpu' ? (id === aiColor ? 'CPU' : 'あなた') : name, cpu: mode === 'cpu' && id === aiColor })),
+    active: () => gameActive && !document.getElementById('overlay').classList.contains('show'),
+    sendPeer: m => { if (conn) { try { conn.send(m); } catch (e) {} } }
+  });
 })();
 </script>
 </body>
