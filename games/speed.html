@@ -195,7 +195,7 @@
   const label = r => RANK_LABEL[r] || String(r);
   // 数字が1つ違えば出せる（KとAもつながる）
   const fits = (card, top) => { const d = Math.abs(rankOf(card) - rankOf(top)); return d === 1 || d === 12; };
-  const CPU_SPEED = { easy: 1900, normal: 1150, hard: 700 };
+  const CPU_SPEED = { easy: 2600, normal: 1700, hard: 1100 };
   const CPU_LABEL = { easy: 'やさしい', normal: 'ふつう', hard: 'つよい' };
 
   const $ = id => document.getElementById(id);
@@ -312,7 +312,7 @@
     // 3, 2, 1, スピード！
     let n = 3;
     const tick = () => {
-      if (n > 0) { call(String(n), 0); broadcastCall(String(n)); n--; later(tick, 650); return; }
+      if (n > 0) { call(String(n), 0); broadcastCall(String(n)); n--; later(tick, 900); return; }
       flipCenter();
       G.phase = 'play';
       call('スピード！'); broadcastCall('スピード！');

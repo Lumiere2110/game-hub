@@ -393,7 +393,7 @@
     V = viewFor(mySeat());
     render();
     if (!isAuthority() || !G || G.phase !== 'play') return;
-    if (seats[G.turn] && seats[G.turn].cpu) { const v = version; setTimeout(() => cpuStep(v), 700); }
+    if (seats[G.turn] && seats[G.turn].cpu) { const v = version; setTimeout(() => cpuStep(v), 1300); }
   }
   function act(action) {
     if (mode === 'online' && !isHost) { if (conn) conn.send({ type: 'act', action }); return; }

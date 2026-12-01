@@ -515,7 +515,7 @@
   function showPassBanner(player) {
     passBanner.textContent = (player === BLACK ? '黒' : '白') + 'はパスしました';
     passBanner.classList.add('show');
-    setTimeout(() => passBanner.classList.remove('show'), 1300);
+    setTimeout(() => passBanner.classList.remove("show"), 2000);
   }
 
   function setBoardDisabled(disabled) {
@@ -553,14 +553,14 @@
       showPassBanner(current);
       current = opponent(current);
       updateHUD();
-      setTimeout(proceedTurn, 1000);
+      setTimeout(proceedTurn, 1600);
       return;
     }
     currentMoves = moves;
     if (mode === 'cpu' && current === aiColor) {
       setBoardDisabled(true);
       clearHints();
-      setTimeout(doAIMove, 450);
+      setTimeout(doAIMove, 1000);
     } else if (mode === 'online' && current !== humanColor) {
       setBoardDisabled(true);
       clearHints();

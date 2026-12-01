@@ -377,7 +377,7 @@
     renderDiscuss();
     clearAllTimers();
     timerHandle = setInterval(tickTimer, 1000);
-    if (mode === 'cpu') cpuTickHandle = setInterval(cpuTick, 2200);
+    if (mode === 'cpu') cpuTickHandle = setInterval(cpuTick, 3200);
   }
   function tickTimer() {
     timeLeft--;
@@ -646,7 +646,7 @@
         showNotice('CPUに拒否されました');
       }
       renderDiscuss();
-    }, 700);
+    }, 1200);
   }
   function respondToRequest(comply) {
     const slot = pendingIncomingRequest.slot;

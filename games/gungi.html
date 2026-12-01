@@ -460,7 +460,7 @@
   function proceedTurn() {
     if (mode === 'cpu' && state.turn === aiColor) {
       setBoardDisabled(true);
-      setTimeout(doAIMove, 350);
+      setTimeout(doAIMove, 900);
     } else if (mode === 'online' && state.turn !== humanColor) {
       setBoardDisabled(true);
     } else {

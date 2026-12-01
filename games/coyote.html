@@ -417,7 +417,7 @@
     if (!isAuthority() || !G) return;
     if (G.phase === 'declare' && seats[G.turn] && seats[G.turn].cpu) {
       const v = version;
-      setTimeout(() => cpuStep(v), 1100 + Math.random() * 700);
+      setTimeout(() => cpuStep(v), 1800 + Math.random() * 800);
     }
   }
   function act(action) {

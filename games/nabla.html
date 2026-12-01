@@ -598,7 +598,7 @@
   function scheduleCpu() {
     clearTimeout(cpuTimer);
     if (mode !== 'cpu' || !G || G.phase !== 'play' || G.turn !== 1) return;
-    cpuTimer = setTimeout(() => { if (mode === 'cpu' && G && G.phase === 'play' && G.turn === 1) { doMove(1, cpuPick(1)); afterChange(); } }, 900);
+    cpuTimer = setTimeout(() => { if (mode === 'cpu' && G && G.phase === 'play' && G.turn === 1) { doMove(1, cpuPick(1)); afterChange(); } }, 1500);
   }
 
   // ---------- 同期 ----------

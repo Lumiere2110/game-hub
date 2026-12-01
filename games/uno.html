@@ -465,7 +465,7 @@
     V = viewFor(mySeat());
     render();
     if (!isAuthority() || !G || G.phase === 'over') return;
-    if (seats[G.turn] && seats[G.turn].cpu) { const v = version; setTimeout(() => cpuStep(v), 1300); }
+    if (seats[G.turn] && seats[G.turn].cpu) { const v = version; setTimeout(() => cpuStep(v), 1900); }
   }
   function act(a) {
     if (mode === 'online' && !isHost) { if (conn) conn.send({ type: 'act', action: a }); return; }

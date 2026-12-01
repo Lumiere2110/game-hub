@@ -263,8 +263,8 @@
     render();
     if (!isAuthority() || !G) return;
     const v = version;
-    if (G.phase === 'pick') setTimeout(() => cpuPicks(v), 500 + Math.random() * 700);
-    else if (G.phase === 'show') setTimeout(() => { if (v === version) nextThrow(); }, G.result.aiko ? 1500 : 2200);
+    if (G.phase === 'pick') setTimeout(() => cpuPicks(v), 900 + Math.random() * 900);
+    else if (G.phase === 'show') setTimeout(() => { if (v === version) nextThrow(); }, G.result.aiko ? 2200 : 3000);
   }
   function act(a) {
     if (mode === 'online' && !isHost) { if (conn) conn.send({ type: 'act', action: a }); return; }

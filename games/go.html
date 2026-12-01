@@ -391,7 +391,7 @@
   function showPassBanner(text) {
     passBanner.textContent = text;
     passBanner.classList.add('show');
-    setTimeout(() => passBanner.classList.remove('show'), 1300);
+    setTimeout(() => passBanner.classList.remove("show"), 2000);
   }
 
   function onCellClick(r, c) {
@@ -438,7 +438,7 @@
     if (!gameActive) return;
     if (mode === 'cpu' && current === aiColor) {
       setBoardDisabled(true);
-      setTimeout(doAIMove, 500);
+      setTimeout(doAIMove, 1000);
     } else if (mode === 'online' && current !== humanColor) {
       setBoardDisabled(true);
     } else {

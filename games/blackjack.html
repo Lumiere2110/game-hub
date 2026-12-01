@@ -415,7 +415,7 @@
     if (isHost) for (const [id, c] of guests) { try { c.send({ type: 'sync', seats, view: viewFor(seats.findIndex(s => s.id === id)) }); } catch (e) {} }
     V = viewFor(mySeat());
     render();
-    if (isAuthority() && G && G.phase === 'dealer') { const v = version; setTimeout(() => dealerPlay(v), 700); }
+    if (isAuthority() && G && G.phase === 'dealer') { const v = version; setTimeout(() => dealerPlay(v), 1300); }
   }
   function act(a) {
     if (mode === 'online' && !isHost) { if (conn) conn.send({ type: 'act', action: a }); return; }

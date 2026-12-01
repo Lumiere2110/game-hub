@@ -508,7 +508,7 @@
     if (bsB && !bsB.gameOver && !bsB.isMirror) {
       if (bsB.isAI) {
         bsB.aiAcc += dt;
-        if (bsB.aiAcc >= 120) {
+        if (bsB.aiAcc >= 180) {
           bsB.aiAcc = 0;
           doAIStep(bsB);
           if (bsB.justSpawned) renderLocked(bsB, cellsB);

@@ -134,7 +134,7 @@
     border: 2px solid #fff;
     box-shadow: 0 2px 4px rgba(0,0,0,0.55), inset 0 -3px 5px rgba(0,0,0,0.3);
     transform: translate(-50%, -50%) scale(var(--s, 1));
-    transition: left 0.14s ease-out, top 0.14s ease-out, transform 0.14s ease-out;
+    transition: left 0.22s ease-out, top 0.22s ease-out, transform 0.22s ease-out;
     z-index: 2;
     cursor: default;
   }
@@ -665,7 +665,7 @@
         if (G.sixCount >= 3) {
           log(`${name}：6が3回続いたので手番終了`);
           showBanner('6が3回連続！手番終了');
-          later(() => { nextTurn(); done(); }, 1100);
+          later(() => { nextTurn(); done(); }, 1600);
           return;
         }
         const moves = movableTokens(t, v);
@@ -674,7 +674,7 @@
           later(() => {
             if (v === 6) G.phase = 'roll'; else nextTurn();
             done();
-          }, 1000);
+          }, 1500);
           return;
         }
         G.phase = 'move';
@@ -700,7 +700,7 @@
       const step = () => {
         G.tokens[t][ev.idx] = steps[i++];
         layoutTokens();
-        if (i < steps.length) { later(step, 150); return; }
+        if (i < steps.length) { later(step, 230); return; }
         later(() => finishMove(t, ev.idx, from, to, d, el, done), 170);
       };
       step();
@@ -727,7 +727,7 @@
     if (G.tokens[t].every(p => p === FINISH)) {
       G.phase = 'over';
       G.winner = t;
-      later(() => { done(); endGame(); }, 700);
+      later(() => { done(); endGame(); }, 1100);
       return;
     }
     if (d === 6 || captured || goal) {
@@ -786,16 +786,16 @@
     const t = G.turn, s = seats[t], v = stateVersion;
     if (G.phase === 'roll' && s.kind === 'cpu') {
       autoVersion = v;
-      later(() => { if (stateVersion === v) dispatch({ type: 'roll' }, 'sys'); }, 650);
+      later(() => { if (stateVersion === v) dispatch({ type: 'roll' }, 'sys'); }, 1100);
     } else if (G.phase === 'move') {
       const moves = movableTokens(t, G.dice);
       const positions = new Set(moves.map(i => G.tokens[t][i]));
       if (s.kind === 'cpu') {
         autoVersion = v;
-        later(() => { if (stateVersion === v) dispatch({ type: 'move', idx: cpuChoose(t, G.dice, moves) }, 'sys'); }, 550);
+        later(() => { if (stateVersion === v) dispatch({ type: 'move', idx: cpuChoose(t, G.dice, moves) }, 'sys'); }, 1000);
       } else if (positions.size === 1) {
         autoVersion = v;
-        later(() => { if (stateVersion === v) dispatch({ type: 'move', idx: moves[0] }, 'sys'); }, 450);
+        later(() => { if (stateVersion === v) dispatch({ type: 'move', idx: moves[0] }, 'sys'); }, 900);
       }
     }
   }

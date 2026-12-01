@@ -63,7 +63,7 @@
   .pcell { border: 1px solid rgba(255,255,255,0.03); display: flex; align-items: center; justify-content: center; }
   .puyo { width: 82%; height: 82%; border-radius: 50%; box-shadow: 0 2px 3px rgba(0,0,0,0.5), inset -3px -3px 6px rgba(0,0,0,0.25), inset 3px 3px 4px rgba(255,255,255,0.3); }
   /* 消える段階：点滅してはじける */
-  .puyo.pop { animation: puyoPop 0.42s ease-in forwards; }
+  .puyo.pop { animation: puyoPop 0.55s ease-in forwards; }
   @keyframes puyoPop {
     0%, 30%, 60% { opacity: 1; transform: scale(1); filter: brightness(1.8); }
     15%, 45% { opacity: 0.35; transform: scale(0.95); filter: brightness(1); }
@@ -369,7 +369,7 @@
     bs.pair = tryRotatePair(bs.board, bs.pair, dir);
   }
   // 着地 → 落下 → 点滅してはじける → 落下 … を1段階ずつ見せる
-  const FALL_MS = 180, POP_MS = 430, AFTER_POP_MS = 120;
+  const FALL_MS = 240, POP_MS = 560, AFTER_POP_MS = 220;
   function lockAndResolve(bs) {
     const ch = childPos(bs.pair);
     if (bs.pair.axisR >= 0) bs.board[bs.pair.axisR][bs.pair.axisC] = bs.pair.colorA;
@@ -540,7 +540,7 @@
       if (bsB.isAI) {
         if (!bsB.resolving) {
           bsB.aiAcc += dt;
-          if (bsB.aiAcc >= 150) { bsB.aiAcc = 0; doAIStep(bsB); }
+          if (bsB.aiAcc >= 220) { bsB.aiAcc = 0; doAIStep(bsB); }
         }
       } else if (!bsB.resolving) {
         bsB.gravityAcc += dt;

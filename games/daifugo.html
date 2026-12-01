@@ -563,7 +563,7 @@
     if (!isAuthority() || !G) return;
     if (G.phase === 'play' && seats[G.turn] && seats[G.turn].cpu) {
       const v = version;
-      setTimeout(() => cpuStep(v), G.flash ? 1100 : 750);
+      setTimeout(() => cpuStep(v), G.flash ? 1900 : 1300);
     }
   }
 
