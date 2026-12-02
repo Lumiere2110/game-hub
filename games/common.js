@@ -481,4 +481,96 @@
       get size() { return hist.length; }
     };
   })();
+
+  // ===================================================================
+  // パーティ（ハブの「パーティを作成」から遊ぶとき）
+  //   ハブがこのゲームを iframe で開き、postMessage で役割を教えてくれる。
+  //   ゲーム側は HubParty.register({ host(name), join(name, code) }) で
+  //   「部屋を作る」「部屋に入る」の方法を教える。部屋のコードはハブが全員に配る。
+  //   観戦する人には、ゲームを作った人（ゲームホスト）の画面を映して送る。
+  // ===================================================================
+  const HubParty = window.HubParty = (() => {
+    const inParty = window.parent !== window && /[?&]party=1\b/.test(location.search);
+    let A = null, info = null, started = false, mirrorTimer = null, lastSent = '', headSent = false;
+    const post = m => { try { window.parent.postMessage(Object.assign({ __gh: true }, m), '*'); } catch (e) {} };
+
+    // ゲームが部屋を作ったら（Peer の id が「〜-room-コード」）そのコードをハブに知らせる
+    if (inParty && window.Peer) {
+      const Orig = window.Peer;
+      const Wrapped = function (...args) {
+        const p = new Orig(...args);
+        const id = typeof args[0] === 'string' ? args[0] : '';
+        if (/-room-/.test(id)) p.on('open', () => post({ type: 'room', id }));
+        return p;
+      };
+      Wrapped.prototype = Orig.prototype;
+      window.Peer = Wrapped;
+    }
+
+    function tryStart() {
+      if (!A || !info || started) return;
+      if (info.gameHost) { started = true; A.host(info.name); }
+      else if (info.code) { started = true; A.join(info.name, info.code); }
+    }
+
+    // ---- 観戦用に画面を写す ----
+    function headHtml() {
+      return [...document.querySelectorAll('style, link[rel="stylesheet"]')].map(el =>
+        el.tagName === 'STYLE' ? `<style>${el.textContent}</style>` : `<link rel="stylesheet" href="${el.href}">`).join('');
+    }
+    function bodyHtml() {
+      const clone = document.body.cloneNode(true);
+      clone.querySelectorAll('script, #hk-undo-btn').forEach(el => el.remove());
+      // canvas は画像にして送る
+      const src = document.body.querySelectorAll('canvas');
+      clone.querySelectorAll('canvas').forEach((c, i) => {
+        const img = document.createElement('img');
+        try { img.src = src[i].toDataURL('image/jpeg', 0.6); } catch (e) {}
+        img.className = c.className; if (c.id) img.id = c.id;
+        img.setAttribute('style', (c.getAttribute('style') || '') + `;width:${src[i].clientWidth}px;height:${src[i].clientHeight}px`);
+        c.replaceWith(img);
+      });
+      // 入力欄の中身も見えるように
+      const ins = document.body.querySelectorAll('input, textarea');
+      clone.querySelectorAll('input, textarea').forEach((el, i) => { if (ins[i]) el.setAttribute('value', ins[i].value); });
+      return clone.innerHTML;
+    }
+    function sendFrame() {
+      const html = bodyHtml();
+      if (html === lastSent && headSent) return;
+      lastSent = html;
+      const m = { type: 'frame', html, bodyClass: document.body.className, htmlClass: document.documentElement.className, title: document.title };
+      if (!headSent) { m.head = headHtml(); headSent = true; }
+      post(m);
+    }
+    function setMirror(on) {
+      clearInterval(mirrorTimer); mirrorTimer = null;
+      if (on) { headSent = false; sendFrame(); mirrorTimer = setInterval(sendFrame, 500); }
+    }
+
+    if (inParty) {
+      window.addEventListener('message', e => {
+        if (e.source !== window.parent) return;
+        const d = e.data;
+        if (!d || !d.__gh) return;
+        if (d.type === 'init') { info = d; tryStart(); if (d.mirror && d.gameHost) setMirror(true); }
+        else if (d.type === 'room') { if (info) { info.code = d.code; tryStart(); } }
+        else if (d.type === 'mirror') setMirror(!!d.on);
+        else if (d.type === 'resend') headSent = false;
+      });
+      // ゲーム内の「← ハブへ」は、iframe の中でハブを開かずにパーティ画面へ戻る
+      document.addEventListener('click', e => {
+        const a = e.target.closest && e.target.closest('a[href$="index.html"]');
+        if (a) { e.preventDefault(); post({ type: 'exit' }); }
+      }, true);
+      document.documentElement.classList.add('hk-party');
+    }
+    return {
+      inParty,
+      register(adapter) { A = adapter; if (inParty) post({ type: 'hello' }); tryStart(); },
+      get info() { return info; }
+    };
+  })();
+  // パーティでないとき・ゲームが register しないときは何もしない
+  if (HubParty.inParty) document.addEventListener('DOMContentLoaded', () => setTimeout(() => { if (!HubParty.info) window.parent.postMessage({ __gh: true, type: 'hello' }, '*'); }, 300));
 })();

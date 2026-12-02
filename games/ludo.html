@@ -1240,6 +1240,8 @@
     sendToHost: m => { if (conn) { try { conn.send(m); } catch (e) {} } },
     sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
   });
+  // パーティ（ハブ）から開かれたときに、部屋の作り方・入り方を教える
+  HubParty.register({ host: () => hostRoom(), join: (n, c) => { showJoinRoom(); const i = document.getElementById('code-input'); if (i) i.value = c; joinRoom(); } });
 })();
 </script>
 </body>

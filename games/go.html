@@ -714,6 +714,8 @@ HubKit.onRules(() => HubKit.openRules(`
     active: () => gameActive && !document.getElementById('overlay').classList.contains('show'),
     sendPeer: m => { if (conn) { try { conn.send(m); } catch (e) {} } }
   });
+  // パーティ（ハブ）から開かれたときに、部屋の作り方・入り方を教える
+  HubParty.register({ host: () => hostRoom(), join: (n, c) => { showJoinRoom(); const i = document.getElementById('code-input'); if (i) i.value = c; joinRoom(); } });
 })();
 </script>
 </body>

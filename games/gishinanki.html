@@ -1061,6 +1061,8 @@ HubKit.onRules(() => HubKit.openRules(`
   window.addEventListener('beforeunload', cleanupPeer);
 
   showModeSelect();
+  // パーティ（ハブ）から開かれたときに、部屋の作り方・入り方を教える
+  HubParty.register({ host: () => hostRoom(), join: (n, c) => { showJoinRoom(); const i = document.getElementById('code-input'); if (i) i.value = c; joinRoom(); } });
 })();
 </script>
 </body>

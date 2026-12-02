@@ -527,6 +527,8 @@
     sendToHost: m => { if (conn) { try { conn.send(m); } catch (e) {} } },
     sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
   });
+  // パーティ（ハブ）から開かれたときに、部屋の作り方・入り方を教える
+  HubParty.register({ host: n => hostRoom(n), join: (n, c) => joinRoom(n, c) });
 })();
 </script>
 </body>

@@ -169,7 +169,7 @@
   <div id="page">
     <header>
       <h1>GAME HUB</h1>
-      <p>遊びたいゲームを選んでください</p>
+      <p>遊びたいゲームを選んでください。パーティを作ると、友達と同じゲームへ一緒に移動できます</p>
     </header>
     <nav id="tabs"></nav>
     <div id="sections"></div>
@@ -489,6 +489,446 @@
   try { initial = localStorage.getItem('hub-category') || 'all'; } catch (e) {}
   if (initial !== 'all' && !categories.some(c => c.id === initial)) initial = 'all';
   render(initial);
+</script>
+
+<!-- ===== パーティ ===== -->
+<style>
+  #party-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin: -16px 0 26px; }
+  .pbtn { font-family: inherit; font-size: 14px; font-weight: 700; padding: 9px 18px; border-radius: 999px; border: 1px solid #2a3160; background: rgba(255,255,255,0.04); color: #eef0ff; cursor: pointer; transition: transform 0.12s, border-color 0.15s, background 0.15s; }
+  .pbtn:hover { border-color: #6ea8ff; transform: translateY(-1px); }
+  .pbtn.primary { background: linear-gradient(180deg, #5a6bff, #3444c4); border-color: transparent; box-shadow: 0 4px 14px rgba(60,80,255,0.45); }
+  .pbtn.gold { background: linear-gradient(180deg, #ffd166, #e0a800); color: #1a1400; border-color: transparent; }
+  .pbtn.small { font-size: 12px; padding: 5px 12px; }
+  .pbtn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+  #party-panel { width: 100%; background: rgba(90,107,255,0.08); border: 1px solid #3a4aa8; border-radius: 14px; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; animation: pp-in 0.25s ease; }
+  @keyframes pp-in { from { opacity: 0; transform: translateY(-6px); } }
+  #party-panel .code { font-size: 13px; color: #9aa3d6; }
+  #party-panel .code b { font-size: 22px; letter-spacing: 4px; color: #ffe066; margin-left: 6px; }
+  #party-panel .members { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+  .mchip { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid #2a3160; }
+  .mchip.me { border-color: #6ea8ff; }
+  #party-panel .hint { width: 100%; font-size: 12px; color: #b9c2f0; }
+  body.in-party .card { cursor: pointer; }
+  body.in-party .card:not(.placeholder)::after { content: attr(data-party); align-self: flex-start; margin-top: 10px; font-size: 11px; color: #9fe6b8; }
+
+  .pmodal { position: fixed; inset: 0; z-index: 60; background: rgba(5,6,16,0.72); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 16px; }
+  .pmodal.show { display: flex; animation: pm-fade 0.2s ease; }
+  @keyframes pm-fade { from { opacity: 0; } }
+  .pbox { width: min(560px, 100%); max-height: 92vh; overflow-y: auto; background: #141834; border: 1px solid #3a4aa8; border-radius: 16px; padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); animation: pm-pop 0.22s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes pm-pop { from { transform: scale(0.94); opacity: 0; } }
+  .pbox h3 { margin: 0 0 6px; font-size: 20px; color: #9fb4ff; }
+  .pbox p { margin: 0 0 14px; font-size: 13px; color: #b9c2f0; line-height: 1.6; }
+  .pbox label { display: block; font-size: 12px; color: #9aa3d6; margin: 10px 0 4px; }
+  .pbox input { width: 100%; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid #3a4aa8; background: #0c0f24; color: #eef0ff; }
+  .pbox .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+  .perr { color: #ff8a9a; font-size: 12px; min-height: 16px; margin-top: 6px; }
+
+  .roles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .role { border: 1px solid #2a3160; border-radius: 12px; padding: 10px; background: rgba(255,255,255,0.03); min-height: 92px; display: flex; flex-direction: column; gap: 6px; transition: border-color 0.15s, background 0.15s; }
+  .role.mine { border-color: #ffd166; background: rgba(255,209,102,0.08); }
+  .role .rname { font-weight: 700; font-size: 14px; }
+  .role .rname small { font-weight: 400; color: #9aa3d6; margin-left: 4px; }
+  .role .who { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; align-content: flex-start; }
+  .assign { margin-top: 14px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; }
+  .assign select { font: inherit; padding: 4px 6px; border-radius: 8px; background: #0c0f24; color: #eef0ff; border: 1px solid #3a4aa8; }
+  .lobby-note { font-size: 12px; color: #9aa3d6; margin-top: 12px; line-height: 1.6; }
+
+  #play-layer { position: fixed; inset: 0; z-index: 50; background: #0a0c1a; display: none; flex-direction: column; }
+  #play-layer.show { display: flex; animation: pm-fade 0.25s ease; }
+  #play-top { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #141834; border-bottom: 1px solid #2a3160; font-size: 13px; flex-wrap: wrap; }
+  #play-top .grow { flex: 1; color: #b9c2f0; }
+  #play-frame, #spec-frame { flex: 1; width: 100%; border: 0; background: #0a0c1a; }
+  #spec-wait { flex: 1; display: flex; align-items: center; justify-content: center; color: #9aa3d6; }
+
+  #proposals { position: fixed; right: 16px; bottom: 16px; z-index: 70; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; max-width: calc(100vw - 32px); }
+  .prop { background: #141834; border: 1px solid #ffd166; border-radius: 14px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); width: 280px; max-width: 100%; animation: prop-in 0.3s cubic-bezier(.2,1.4,.4,1); }
+  @keyframes prop-in { from { transform: translateX(40px); opacity: 0; } }
+  .prop .t { font-size: 12px; color: #ffd166; margin-bottom: 4px; }
+  .prop .g { font-size: 16px; font-weight: 700; margin-bottom: 10px; }
+  .prop .row { display: flex; gap: 8px; justify-content: flex-end; }
+  #ptoast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 80; background: #1d2350; border: 1px solid #6ea8ff; padding: 10px 18px; border-radius: 999px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; }
+  #ptoast.show { opacity: 1; transform: translateX(-50%) translateY(-6px); }
+  @media (max-width: 600px) { #party-bar { margin-top: -20px; } .prop { width: 100%; } }
+</style>
+
+<div id="party-modal" class="pmodal"><div class="pbox" id="party-modal-box"></div></div>
+<div id="party-lobby" class="pmodal"><div class="pbox" id="party-lobby-box"></div></div>
+<div id="play-layer">
+  <div id="play-top"><span class="grow" id="play-status"></span><span id="play-buttons"></span></div>
+  <iframe id="play-frame" title="ゲーム" allow="autoplay; fullscreen"></iframe>
+  <div id="spec-wait">ゲームの画面を待っています…</div>
+  <iframe id="spec-frame" title="観戦"></iframe>
+</div>
+<div id="proposals"></div>
+<div id="ptoast"></div>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+(() => {
+  // ---------- パーティでの遊び方（ゲームごとの役割） ----------
+  // duo: 2人対戦（1人目がゲームの部屋を作る）／solo: 各自で遊ぶ／それ以外は人数の範囲
+  const DUO = {
+    chess: ['白（先手）', '黒（後手）'], shogi: ['先手', '後手'], gungi: ['先手', '後手'],
+    go: ['黒（先手）', '白（後手）'], gomoku: ['黒（先手）', '白（後手）'], othello: ['黒（先手）', '白（後手）'],
+    speed: ['プレイヤー1', 'プレイヤー2'], tetris: ['プレイヤー1', 'プレイヤー2'], puyo: ['プレイヤー1', 'プレイヤー2'],
+    gishinanki: ['プレイヤー1', 'プレイヤー2'], nabla: ['プレイヤー1', 'プレイヤー2']
+  };
+  const keyOf = g => g.href.replace(/^.*\//, '').replace('.html', '');
+  function rolesOf(g) {
+    const k = keyOf(g);
+    const spec = { id: 'spec', name: '観戦', min: 0, max: 99 };
+    if (k === 'breakout') return [{ id: 'play', name: 'プレイヤー', note: '各自で遊ぶ', min: 1, max: 99 }, spec];
+    if (DUO[k]) return [{ id: 'p0', name: DUO[k][0], min: 1, max: 1 }, { id: 'p1', name: DUO[k][1], min: 1, max: 1 }, spec];
+    const m = g.tag.match(/(\d+)\D*?(?:〜(\d+))?人/);
+    const lo = m ? +m[1] : 2, hi = m && m[2] ? +m[2] : (/以上/.test(g.tag) ? 12 : lo);
+    return [{ id: 'play', name: 'プレイヤー', min: Math.max(2, lo), max: Math.max(2, hi) }, spec];
+  }
+  const gameByHref = h => games.find(g => g.href === h);
+
+  // ---------- 状態 ----------
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let peer = null, hostConn = null, isHost = false, myId = null, myName = '';
+  const conns = new Map();                 // ホスト：メンバーのid → 接続
+  let P = null;                            // パーティの状態（ホストが持ち、全員に配る）
+  let openedLaunch = null, exitedLaunch = null, sentCode = null, specReady = false;
+  const proposals = [];
+
+  function toast(t, ms = 2400) { const el = $('ptoast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), ms); }
+  function loadName() { try { return localStorage.getItem('cardgame-name') || ''; } catch (e) { return ''; } }
+  function saveName(n) { try { localStorage.setItem('cardgame-name', n); } catch (e) {} }
+  function randomCode() { const cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += cs[Math.floor(Math.random() * cs.length)]; return s; }
+  const nameOf = id => { const m = P && P.members.find(x => x.id === id); return m ? m.name : '？'; };
+
+  // ---------- 通信 ----------
+  function send(d) { if (isHost) handle(myId, d); else if (hostConn) { try { hostConn.send(d); } catch (e) {} } }
+  function sendTo(id, d) { if (id === myId) onFromHost(d); else { const c = conns.get(id); if (c) { try { c.send(d); } catch (e) {} } } }
+  function broadcast() { for (const [, c] of conns) { try { c.send({ type: 'state', P }); } catch (e) {} } onFromHost({ type: 'state', P }); }
+
+  function createParty(name, retry = 0) {
+    cleanup();
+    const code = randomCode();
+    peer = new Peer('gamehub-party-' + code);
+    peer.on('open', id => {
+      isHost = true; myId = id; myName = name;
+      P = { code, hostId: id, members: [{ id, name }], phase: 'idle', game: null, roles: {}, launch: null };
+      broadcast();
+      closeModal();
+      toast('パーティを作成しました。コードを友達に伝えてください');
+    });
+    peer.on('error', err => {
+      if (err && err.type === 'unavailable-id' && retry < 5) return createParty(name, retry + 1);
+      if (!P) showError('パーティを作れませんでした（' + (err && err.type) + '）');
+    });
+    peer.on('connection', c => {
+      c.on('data', d => handle(c.peer, d));
+      c.on('open', () => conns.set(c.peer, c));
+      c.on('close', () => leaveMember(c.peer));
+    });
+  }
+  function joinParty(name, code) {
+    cleanup();
+    peer = new Peer();
+    peer.on('open', id => {
+      myId = id; myName = name;
+      hostConn = peer.connect('gamehub-party-' + code, { reliable: true });
+      hostConn.on('open', () => hostConn.send({ type: 'join', name }));
+      hostConn.on('data', onFromHost);
+      hostConn.on('close', () => { if (P) { cleanup(); toast('パーティが解散されました', 3500); } });
+      hostConn.on('error', () => showError('パーティに入れませんでした。コードを確かめてください'));
+      setTimeout(() => { if (!P && hostConn) showError('パーティが見つかりませんでした。コードを確かめてください'); }, 8000);
+    });
+    peer.on('error', err => { if (!P) showError(err && err.type === 'peer-unavailable' ? 'パーティが見つかりませんでした。コードを確かめてください' : 'つながりませんでした'); });
+  }
+  function cleanup() {
+    closePlay();
+    if (peer) { try { peer.destroy(); } catch (e) {} }
+    peer = null; hostConn = null; isHost = false; P = null; conns.clear(); proposals.length = 0;
+    openedLaunch = exitedLaunch = null;
+    renderAll();
+  }
+  function leaveMember(id) {
+    conns.delete(id);
+    if (!P) return;
+    const m = P.members.find(x => x.id === id);
+    P.members = P.members.filter(x => x.id !== id);
+    delete P.roles[id];
+    for (let i = proposals.length - 1; i >= 0; i--) if (proposals[i].from === id) proposals.splice(i, 1);
+    if (m) toast(`${m.name}さんがパーティを抜けました`);
+    broadcast();
+  }
+
+  // ホストが受け取ったメッセージ（自分の操作もここを通る）
+  function handle(from, d) {
+    if (!isHost || !P || !d) return;
+    if (d.type === 'join') {
+      if (!P.members.some(m => m.id === from)) P.members.push({ id: from, name: String(d.name || 'ゲスト').slice(0, 12) });
+      if (P.phase === 'lobby') P.roles[from] = defaultRole(from);
+      toast(`${d.name}さんがパーティに入りました`);
+      broadcast();
+    } else if (d.type === 'propose') {
+      const g = gameByHref(d.game);
+      if (!g) return;
+      for (let i = proposals.length - 1; i >= 0; i--) if (proposals[i].from === from) proposals.splice(i, 1);
+      proposals.push({ from, game: g.href, id: Math.random().toString(36).slice(2) });
+      renderProposals();
+    } else if (d.type === 'pick') {
+      if (P.phase !== 'lobby') return;
+      const target = d.who && from === P.hostId ? d.who : from;   // ホストはほかの人の役割も決められる
+      if (!P.members.some(m => m.id === target)) return;
+      P.roles[target] = d.role;
+      broadcast();
+    } else if (d.type === 'room') {
+      if (!P.launch || d.launch !== P.launch.id) return;
+      P.launch.code = String(d.id).split('-room-')[1];
+      broadcast();
+    } else if (d.type === 'frame') {
+      if (!P.launch) return;
+      for (const m of P.members) if (P.launch.roles[m.id] === 'spec' && m.id !== from) sendTo(m.id, d);
+    } else if (d.type === 'resend') {
+      if (P.launch) sendTo(P.launch.gameHost, d);
+    }
+  }
+  // メンバーが受け取ったメッセージ（ホスト自身も）
+  function onFromHost(d) {
+    if (!d) return;
+    if (d.type === 'state') {
+      P = d.P;
+      renderAll();
+      syncPlay();
+    } else if (d.type === 'frame') showFrame(d);
+    else if (d.type === 'resend') postToGame({ type: 'resend' });
+  }
+
+  // ---------- ホストの操作 ----------
+  function defaultRole(id) {
+    const g = gameByHref(P.game), rs = rolesOf(g);
+    const counts = {};
+    for (const k in P.roles) counts[P.roles[k]] = (counts[P.roles[k]] || 0) + 1;
+    const free = rs.find(r => r.id !== 'spec' && (counts[r.id] || 0) < r.max);
+    return free ? free.id : 'spec';
+  }
+  function selectGame(href) {
+    if (!isHost) return;
+    P.game = href; P.phase = 'lobby'; P.roles = {}; P.launch = null;
+    for (const m of P.members) P.roles[m.id] = defaultRole(m.id);
+    for (let i = proposals.length - 1; i >= 0; i--) if (proposals[i].game === href) proposals.splice(i, 1);
+    renderProposals();
+    broadcast();
+  }
+  function problems() {
+    const g = gameByHref(P.game), rs = rolesOf(g), out = [];
+    for (const r of rs) {
+      const n = P.members.filter(m => P.roles[m.id] === r.id).length;
+      if (n < r.min) out.push(`${r.name}が${r.min - n}人足りません`);
+      if (n > r.max) out.push(`${r.name}は${r.max}人までです`);
+    }
+    return out;
+  }
+  function startGame() {
+    if (!isHost || problems().length) return;
+    const g = gameByHref(P.game), duo = !!DUO[keyOf(g)];
+    const players = P.members.filter(m => P.roles[m.id] !== 'spec').map(m => m.id);
+    let gameHost = duo ? players.find(id => P.roles[id] === 'p0') : (players.includes(P.hostId) ? P.hostId : players[0]);
+    P.launch = { id: Date.now().toString(36), game: P.game, roles: { ...P.roles }, gameHost, code: null,
+      spectate: P.members.some(m => P.roles[m.id] === 'spec') };
+    P.phase = 'playing';
+    broadcast();
+  }
+  function backToParty() { if (!isHost) return; P.phase = 'idle'; P.launch = null; P.game = null; broadcast(); }
+
+  // ---------- 遊ぶ・観戦する画面 ----------
+  const frame = $('play-frame'), spec = $('spec-frame');
+  function postToGame(m) { try { frame.contentWindow.postMessage(Object.assign({ __gh: true }, m), '*'); } catch (e) {} }
+  function syncPlay() {
+    const L = P && P.phase === 'playing' ? P.launch : null;
+    if (!L) { closePlay(); return; }
+    if (L.id === exitedLaunch) return;
+    const g = gameByHref(L.game), role = L.roles[myId];
+    if (openedLaunch !== L.id) {
+      openedLaunch = L.id; sentCode = null; specReady = false;
+      $('play-layer').classList.add('show');
+      document.body.style.overflow = 'hidden';
+      if (!role || role === 'spec') {
+        frame.style.display = 'none'; frame.src = 'about:blank';
+        spec.style.display = 'none'; $('spec-wait').style.display = '';
+        send({ type: 'resend' });
+      } else {
+        spec.style.display = 'none'; $('spec-wait').style.display = 'none';
+        frame.style.display = ''; frame.src = g.href + '?party=1&t=' + L.id;
+      }
+    }
+    // ゲームの部屋ができたら、入る人にコードを渡す
+    if (role && role !== 'spec' && L.code && sentCode !== L.code && L.gameHost !== myId) { sentCode = L.code; postToGame({ type: 'room', code: L.code }); }
+    renderPlayTop();
+  }
+  function closePlay() {
+    $('play-layer').classList.remove('show');
+    document.body.style.overflow = '';
+    if (frame.src && frame.src !== 'about:blank') frame.src = 'about:blank';
+    openedLaunch = null;
+  }
+  function renderPlayTop() {
+    const L = P && P.launch; if (!L) return;
+    const g = gameByHref(L.game), role = L.roles[myId], rs = rolesOf(g);
+    const rname = !role || role === 'spec' ? '観戦中（' + nameOf(L.gameHost) + 'さんの画面）' : (rs.find(r => r.id === role) || {}).name;
+    $('play-status').innerHTML = `${g.icon} <b>${esc(g.title)}</b>　パーティ <b>${esc(P.code)}</b>　${esc(rname || '')}` +
+      (L.gameHost === myId && role !== 'spec' ? '　<span style="color:#ffd166">あなたがゲームの部屋を作ります。全員がそろったらゲームを開始してください</span>' : '');
+    const btns = $('play-buttons'); btns.innerHTML = '';
+    const b = (t, fn, cls = '') => { const x = document.createElement('button'); x.className = 'pbtn small ' + cls; x.textContent = t; x.onclick = fn; btns.appendChild(x); };
+    if (isHost) b('全員をパーティに戻す', backToParty, 'gold');
+    else b('パーティ画面へ', () => { exitedLaunch = L.id; closePlay(); toast('ホストがゲームを選ぶと、また一緒に遊べます'); });
+  }
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || !d.__gh || !P || !P.launch) return;
+    const L = P.launch;
+    if (e.source === frame.contentWindow) {
+      if (d.type === 'hello') postToGame({ type: 'init', name: myName, role: L.roles[myId], gameHost: L.gameHost === myId, code: L.code, mirror: L.spectate });
+      else if (d.type === 'room') { if (L.gameHost === myId) send({ type: 'room', id: d.id, launch: L.id }); }
+      else if (d.type === 'frame') send(d);
+      else if (d.type === 'exit') { if (isHost) backToParty(); else { exitedLaunch = L.id; closePlay(); } }
+    }
+  });
+  function showFrame(d) {
+    if (!P || !P.launch || !$('play-layer').classList.contains('show')) return;
+    const doc = spec.contentDocument;
+    if (d.head) {
+      spec.style.display = ''; $('spec-wait').style.display = 'none';
+      const base = new URL(P.launch.game, location.href).href;
+      doc.open();
+      doc.write(`<!DOCTYPE html><html class="${esc(d.htmlClass || '')}"><head><meta charset="UTF-8"><base href="${esc(base)}">${d.head}
+        <style>body{pointer-events:none!important}*{animation:none!important;transition:none!important}</style></head><body class="${esc(d.bodyClass || '')}">${d.html}</body></html>`);
+      doc.close();
+      specReady = true;
+    } else if (specReady && doc && doc.body) {
+      doc.body.innerHTML = d.html;
+      doc.body.className = d.bodyClass || '';
+    } else send({ type: 'resend' });
+  }
+
+  // ---------- 表示 ----------
+  const bar = document.createElement('div');
+  bar.id = 'party-bar';
+  document.querySelector('header').after(bar);
+
+  function renderAll() { renderBar(); renderLobby(); renderProposals(); renderCards(); }
+  function renderBar() {
+    document.body.classList.toggle('in-party', !!P);
+    if (!P) {
+      bar.innerHTML = '';
+      const mk = (t, cls, fn) => { const b = document.createElement('button'); b.className = 'pbtn ' + cls; b.textContent = t; b.onclick = fn; bar.appendChild(b); };
+      mk('👥 パーティを作成', 'primary', () => openNameModal(true));
+      mk('🔑 パーティに参加', '', () => openNameModal(false));
+      return;
+    }
+    const hostName = nameOf(P.hostId);
+    const status = P.phase === 'lobby' ? `「${esc(gameByHref(P.game).title)}」の役割を決めています`
+      : P.phase === 'playing' ? `「${esc(gameByHref(P.launch.game).title)}」をプレイ中` : 'ゲームを選んでいます';
+    bar.innerHTML = `<div id="party-panel">
+      <span class="code">パーティ<b>${esc(P.code)}</b></span>
+      <span class="members">${P.members.map(m => `<span class="mchip${m.id === myId ? ' me' : ''}">${m.id === P.hostId ? '👑 ' : ''}${esc(m.name)}</span>`).join('')}</span>
+      ${P.phase === 'playing' && P.launch && exitedLaunch === P.launch.id ? '<button class="pbtn small primary" id="rejoin">ゲームに戻る</button>' : ''}
+      <button class="pbtn small" id="party-leave">${isHost ? '解散する' : '抜ける'}</button>
+      <span class="hint">${status}　—　${isHost ? 'ゲームのカードを押すと、パーティ全員で遊ぶゲームを選べます' : `ゲームのカードを押すと、ホスト（${esc(hostName)}）にそのゲームを提案できます`}</span>
+    </div>`;
+    $('party-leave').onclick = () => { if (confirm(isHost ? 'パーティを解散しますか？' : 'パーティを抜けますか？')) cleanup(); };
+    const rj = $('rejoin'); if (rj) rj.onclick = () => { exitedLaunch = null; openedLaunch = null; syncPlay(); renderBar(); };
+  }
+  function renderCards() {
+    document.querySelectorAll('#sections a.card').forEach(a => { a.dataset.party = P ? (isHost ? '▶ パーティで遊ぶ' : '💡 ホストに提案する') : ''; });
+  }
+  // ゲームのカードを押したとき（パーティ中だけ横取りする）
+  document.addEventListener('click', e => {
+    const a = e.target.closest('#sections a.card');
+    if (!a || !P) return;
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    if (isHost) selectGame(href);
+    else { send({ type: 'propose', game: href }); toast(`「${gameByHref(href).title}」をホストに提案しました`); }
+  });
+
+  function renderProposals() {
+    const box = $('proposals');
+    if (!isHost || !P) { box.innerHTML = ''; return; }
+    box.innerHTML = '';
+    for (const p of proposals) {
+      const g = gameByHref(p.game);
+      const el = document.createElement('div');
+      el.className = 'prop';
+      el.innerHTML = `<div class="t">💡 ${esc(nameOf(p.from))}さんからの提案</div><div class="g">${g.icon} ${esc(g.title)}</div>
+        <div class="row"><button class="pbtn small" data-a="no">見送る</button><button class="pbtn small gold" data-a="yes">提案を受ける</button></div>`;
+      el.querySelector('[data-a=yes]').onclick = () => { selectGame(p.game); };
+      el.querySelector('[data-a=no]').onclick = () => { proposals.splice(proposals.indexOf(p), 1); renderProposals(); };
+      box.appendChild(el);
+    }
+  }
+
+  function renderLobby() {
+    const modal = $('party-lobby');
+    if (!P || P.phase !== 'lobby') { modal.classList.remove('show'); return; }
+    const g = gameByHref(P.game), rs = rolesOf(g), mine = P.roles[myId];
+    const errs = problems();
+    const roleBox = r => {
+      const who = P.members.filter(m => P.roles[m.id] === r.id);
+      const lim = r.id === 'spec' ? '' : r.min === r.max ? `${r.max}人` : `${r.min}〜${r.max}人`;
+      return `<div class="role${mine === r.id ? ' mine' : ''}">
+        <div class="rname">${esc(r.name)}<small>${lim}${r.note ? '・' + esc(r.note) : ''}</small></div>
+        <div class="who">${who.map(m => `<span class="mchip${m.id === myId ? ' me' : ''}">${m.id === P.hostId ? '👑 ' : ''}${esc(m.name)}</span>`).join('') || '<span style="font-size:12px;color:#6b74a8">だれもいません</span>'}</div>
+        ${mine === r.id ? '<span style="font-size:12px;color:#ffd166">あなたはここ</span>' : `<button class="pbtn small" data-role="${r.id}">ここにする</button>`}
+      </div>`;
+    };
+    const assign = isHost ? `<div class="assign">${P.members.map(m => `<span>${m.id === P.hostId ? '👑 ' : ''}${esc(m.name)}</span>
+        <select data-who="${esc(m.id)}">${rs.map(r => `<option value="${r.id}"${P.roles[m.id] === r.id ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>`).join('')}</div>` : '';
+    $('party-lobby-box').innerHTML = `
+      <h3>${g.icon} ${esc(g.title)}</h3>
+      <p>だれがどう遊ぶかを選んでください。自由に変えられます。${isHost ? '最後にあなた（ホスト）が決めて、ゲームを開始します。' : '最終的な決定とゲームの開始はホストが行います。'}</p>
+      <div class="roles">${rs.map(roleBox).join('')}</div>
+      ${isHost ? '<p style="margin:14px 0 0">ホストはここでメンバーの役割を変えられます</p>' + assign : ''}
+      <div class="perr">${errs.map(esc).join('　')}</div>
+      <div class="lobby-note">観戦する人には、ゲームの部屋を作る人の画面がそのまま映ります。ゲームによっては、開いたあとのゲーム内の画面でチームや人数の設定、開始の操作があります。</div>
+      <div class="row">${isHost ? `<button class="pbtn" id="lb-cancel">ゲームを選び直す</button><button class="pbtn gold" id="lb-start"${errs.length ? ' disabled' : ''}>ゲーム開始</button>` : '<span style="font-size:13px;color:#9aa3d6">ホストの開始を待っています…</span>'}</div>`;
+    modal.classList.add('show');
+    modal.querySelectorAll('[data-role]').forEach(b => b.onclick = () => send({ type: 'pick', role: b.dataset.role }));
+    modal.querySelectorAll('select[data-who]').forEach(s => s.onchange = () => send({ type: 'pick', role: s.value, who: s.dataset.who }));
+    if (isHost) { $('lb-cancel').onclick = backToParty; $('lb-start').onclick = startGame; }
+  }
+
+  // 名前・コードを入れる画面
+  function openNameModal(create) {
+    $('party-modal-box').innerHTML = `
+      <h3>${create ? '👥 パーティを作成' : '🔑 パーティに参加'}</h3>
+      <p>${create ? 'パーティを作ると4文字のコードが出ます。友達はそのコードで参加できます。あなたがホストになり、遊ぶゲームを選びます。' : 'ホストから聞いた4文字のコードを入れてください。'}</p>
+      <label>あなたの名前</label><input id="pm-name" maxlength="12" value="${esc(loadName())}" placeholder="例: たろう">
+      ${create ? '' : '<label>パーティのコード</label><input id="pm-code" maxlength="4" placeholder="例: AB3K" style="text-transform:uppercase;letter-spacing:4px">'}
+      <div class="perr" id="pm-err"></div>
+      <div class="row"><button class="pbtn" id="pm-cancel">やめる</button><button class="pbtn primary" id="pm-ok">${create ? '作成する' : '参加する'}</button></div>`;
+    $('party-modal').classList.add('show');
+    const ok = () => {
+      const name = $('pm-name').value.trim();
+      if (!name) { $('pm-err').textContent = '名前を入れてください'; return; }
+      saveName(name);
+      $('pm-err').textContent = 'つないでいます…';
+      if (create) createParty(name);
+      else {
+        const code = $('pm-code').value.trim().toUpperCase();
+        if (code.length !== 4) { $('pm-err').textContent = '4文字のコードを入れてください'; return; }
+        joinParty(name, code);
+      }
+    };
+    $('pm-ok').onclick = ok;
+    $('pm-cancel').onclick = closeModal;
+    $('party-modal-box').querySelectorAll('input').forEach(i => i.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); }));
+    $('pm-name').focus();
+  }
+  function closeModal() { $('party-modal').classList.remove('show'); }
+  function showError(t) { const e = $('pm-err'); if (e && $('party-modal').classList.contains('show')) e.textContent = t; else toast(t, 3500); cleanup(); }
+  window.addEventListener('beforeunload', () => { if (peer) try { peer.destroy(); } catch (e) {} });
+
+  renderAll();
+  // カテゴリを切り替えたらカードの表示も更新
+  new MutationObserver(renderCards).observe($('sections'), { childList: true });
+})();
 </script>
 </body>
 </html>
