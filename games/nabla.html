@@ -157,168 +157,703 @@
 <script>
 (() => {
   // =====================================================================
-  //  数式エンジン：関数は「項」の和。項 = 係数c × x^p × K（K = 1, eˣ, sin x, cos x, log x）
+  //  数式エンジン：関数を「式の木」で表す
+  //   {t:'n',v} 数 / {t:'x'} / {t:'add',a:[…]} / {t:'mul',a:[…]} / {t:'pow',b,e}（e は数）
+  //   {t:'fn',f,a}（f = sin, cos, exp, log, asin, acos, atan）
+  //   {t:'int',a}（初等関数で表せない不定積分 ∫a dx）/ {t:'inv',a}（式で表せない逆関数）
+  //  組み立てるたびに簡単にする（同類項・指数法則・exp(log u) = u など）
   // =====================================================================
-  const EPS = 1e-9;
   class MathErr extends Error {}
   const fail = msg => { throw new MathErr(msg); };
-  const T = (c, p, k) => ({ c, p, k });
-  const near = (a, b) => Math.abs(a - b) < 1e-9;
-  const isNatInt = p => p > -EPS && near(p, Math.round(p));
-  function simplify(f) {
+  const N = v => ({ t: 'n', v });
+  const X = { t: 'x' };
+  const ZERO = N(0), ONE = N(1);
+  const isN = e => e.t === 'n';
+  const near = (a, b) => Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+  const rnd = v => { const r = Math.round(v); return Math.abs(v - r) < 1e-10 ? r : +v.toPrecision(12); };
+  function key(e) {
+    switch (e.t) {
+      case 'n': return 'n' + rnd(e.v);
+      case 'x': return 'x';
+      case 'add': return '+(' + e.a.map(key).join(',') + ')';
+      case 'mul': return '*(' + e.a.map(key).join(',') + ')';
+      case 'pow': return '^(' + key(e.b) + ',' + rnd(e.e) + ')';
+      case 'fn': return e.f + '(' + key(e.a) + ')';
+      case 'int': return 'I(' + key(e.a) + ')';
+      case 'inv': return 'V(' + key(e.a) + ')';
+    }
+  }
+  const hasX = e => e.t === 'x' || e.t === 'int' || e.t === 'inv' || (e.t === 'add' || e.t === 'mul' ? e.a.some(hasX) : e.t === 'pow' ? hasX(e.b) : e.t === 'fn' ? hasX(e.a) : false);
+  const size = e => e.t === 'add' || e.t === 'mul' ? 1 + e.a.reduce((s, c) => s + size(c), 0) : e.t === 'pow' ? 1 + size(e.b) : e.t === 'fn' || e.t === 'int' || e.t === 'inv' ? 1 + size(e.a) : 1;
+  const ORDER = { n: 9, x: 1, pow: 2, fn: 3, mul: 4, add: 5, int: 6, inv: 7 };
+  const cmpE = (a, b) => (ORDER[a.t] - ORDER[b.t]) || (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
+  // 係数と残り：3 sin x → [3, sin x]
+  function splitCoef(e) {
+    if (isN(e)) return [e.v, ONE];
+    if (e.t === 'mul' && isN(e.a[0])) return [e.a[0].v, e.a.length === 2 ? e.a[1] : { t: 'mul', a: e.a.slice(1) }];
+    return [1, e];
+  }
+  function add(...ts) {
+    const flat = [];
+    const push = t => { if (t.t === 'add') t.a.forEach(push); else flat.push(t); };
+    ts.forEach(push);
+    let c = 0;
+    const groups = new Map();
+    for (const t of flat) {
+      if (isN(t)) { c += t.v; continue; }
+      const [k, rest] = splitCoef(t);
+      const kk = key(rest);
+      const g = groups.get(kk);
+      if (g) g.c += k; else groups.set(kk, { c: k, rest });
+    }
     const out = [];
-    for (const t of f) {
-      const same = out.find(u => u.k === t.k && near(u.p, t.p));
-      if (same) same.c += t.c; else out.push({ ...t });
+    for (const { c: k, rest } of groups.values()) if (Math.abs(k) > 1e-12) out.push(k === 1 ? rest : mul(N(k), rest));
+    out.sort(cmpE);
+    if (Math.abs(c) > 1e-12) out.push(N(c));
+    if (!out.length) return ZERO;
+    return out.length === 1 ? out[0] : { t: 'add', a: out };
+  }
+  function mul(...fs) {
+    const flat = [];
+    const push = f => { if (f.t === 'mul') f.a.forEach(push); else flat.push(f); };
+    fs.forEach(push);
+    let c = 1;
+    const groups = new Map();
+    let expArg = null;
+    for (const f of flat) {
+      if (isN(f)) { c *= f.v; continue; }
+      if (f.t === 'fn' && f.f === 'exp') { expArg = expArg ? add(expArg, f.a) : f.a; continue; }
+      const [b, e] = f.t === 'pow' ? [f.b, f.e] : [f, 1];
+      const kk = key(b);
+      const g = groups.get(kk);
+      if (g) g.e += e; else groups.set(kk, { b, e });
     }
-    const KO = { e: 0, sin: 1, cos: 2, log: 3, one: 4 };
-    return out.filter(t => Math.abs(t.c) > 1e-9).map(t => ({ c: t.c, p: near(t.p, Math.round(t.p)) ? Math.round(t.p) : t.p, k: t.k }))
-      .sort((a, b) => KO[a.k] - KO[b.k] || b.p - a.p);
-  }
-  const BASIS = { '1': [T(1, 0, 'one')], x: [T(1, 1, 'one')], x2: [T(1, 2, 'one')], sin: [T(1, 0, 'sin')], cos: [T(1, 0, 'cos')], e: [T(1, 0, 'e')], '0': [] };
-
-  function deriv(f) {
-    const r = [];
-    for (const { c, p, k } of f) {
-      if (k === 'one') { if (!near(p, 0)) r.push(T(c * p, p - 1, 'one')); }
-      else if (k === 'e') { r.push(T(c, p, 'e')); if (!near(p, 0)) r.push(T(c * p, p - 1, 'e')); }
-      else if (k === 'sin') { r.push(T(c, p, 'cos')); if (!near(p, 0)) r.push(T(c * p, p - 1, 'sin')); }
-      else if (k === 'cos') { r.push(T(-c, p, 'sin')); if (!near(p, 0)) r.push(T(c * p, p - 1, 'cos')); }
-      else if (k === 'log') { r.push(T(c, p - 1, 'one')); if (!near(p, 0)) r.push(T(c * p, p - 1, 'log')); }
+    if (c === 0) return ZERO;
+    let out = [];
+    for (const { b, e } of groups.values()) {
+      if (Math.abs(e) < 1e-12) continue;
+      const p = pow(b, e);
+      if (isN(p)) c *= p.v; else push2(p);
     }
-    return simplify(r);
-  }
-  function integT({ c, p, k }) {
-    if (k === 'one') return near(p, -1) ? [T(c, 0, 'log')] : [T(c / (p + 1), p + 1, 'one')];
-    if (k === 'log') {
-      if (near(p, -1)) fail('∫(log x)/x は (log x)² になり、このゲームでは扱えません');
-      return [T(c / (p + 1), p + 1, 'log'), T(-c / ((p + 1) * (p + 1)), p + 1, 'one')];
+    function push2(p) { if (p.t === 'mul') p.a.forEach(q => isN(q) ? (c *= q.v) : out.push(q)); else out.push(p); }
+    if (expArg) { const ex = fn('exp', expArg); if (isN(ex)) c *= ex.v; else push2(ex); }
+    if (c === 0) return ZERO;
+    // 足し算をふくむ積は展開する（式が大きくなりすぎない範囲で）
+    const ai = out.findIndex(f => f.t === 'add');
+    if (ai >= 0) {
+      const others = out.filter((_, i) => i !== ai);
+      const total = out.reduce((s, f) => s * (f.t === 'add' ? f.a.length : 1), 1);
+      if (total <= 24) return add(...out[ai].a.map(t => mul(N(c), t, ...others)));
     }
-    if (!isNatInt(p)) fail('この積分は初等関数で表せません');
-    p = Math.round(p);
-    if (k === 'e') return p === 0 ? [T(c, 0, 'e')] : [T(c, p, 'e'), ...integT(T(-c * p, p - 1, 'e'))];
-    if (k === 'sin') return p === 0 ? [T(-c, 0, 'cos')] : [T(-c, p, 'cos'), ...integT(T(c * p, p - 1, 'cos'))];
-    if (k === 'cos') return p === 0 ? [T(c, 0, 'sin')] : [T(c, p, 'sin'), ...integT(T(-c * p, p - 1, 'sin'))];
+    out.sort(cmpE);
+    if (!out.length) return N(c);
+    if (c === 1 && out.length === 1) return out[0];
+    return { t: 'mul', a: c === 1 ? out : [N(c), ...out] };
   }
-  const integ = f => simplify(f.flatMap(integT));
-  function mulT(a, b) {
-    if (a.k === 'one') return T(a.c * b.c, a.p + b.p, b.k);
-    if (b.k === 'one') return T(a.c * b.c, a.p + b.p, a.k);
-    fail('その掛け算の結果（eˣ·sin x など）はこのゲームでは扱えません');
-  }
-  const mul = (f, g) => simplify(f.flatMap(a => g.map(b => mulT(a, b))));
-  function div(f, g) {
-    if (!g.length) fail('0 で割ることはできません');
-    if (g.length !== 1) fail('割る数は項が1つの関数にしてください');
-    const b = g[0];
-    return simplify(f.map(a => {
-      if (b.k === 'one') return T(a.c / b.c, a.p - b.p, a.k);
-      if (b.k === a.k) return T(a.c / b.c, a.p - b.p, 'one');
-      fail('その割り算の結果はこのゲームでは扱えません');
-    }));
-  }
-  function sqrtF(f) {
-    if (f.length !== 1 || f[0].k !== 'one') fail('√ は x の累乗（1, x, x² など）にだけ使えます');
-    if (f[0].c < 0) fail('負の数の √ は実数になりません');
-    return simplify([T(Math.sqrt(f[0].c), f[0].p / 2, 'one')]);
-  }
-  function invF(f) {
-    if (f.length !== 1) fail('逆関数は項が1つの関数にだけ使えます');
-    const { p, k } = f[0];
-    if (k === 'one') { if (near(p, 0)) fail('定数関数には逆関数がありません'); return [T(1, 1 / p, 'one')]; }
-    if (k === 'e' && near(p, 0)) return [T(1, 0, 'log')];
-    if (k === 'log' && near(p, 0)) return [T(1, 0, 'e')];
-    fail('この関数の逆関数はこのゲームでは扱えません');
-  }
-  function logF(f) {
-    if (f.length !== 1) fail('log は項が1つの関数にだけ使えます');
-    const { c, p, k } = f[0];
-    if (c <= 0) fail('負の値の log は実数になりません');
-    if (k === 'sin' || k === 'cos' || k === 'log') fail('その log はこのゲームでは扱えません');
-    const r = [T(Math.log(c), 0, 'one')];
-    if (!near(p, 0)) r.push(T(p, 0, 'log'));
-    if (k === 'e') r.push(T(1, 1, 'one'));
-    return simplify(r);
-  }
-  function evalF(f, x) {
-    let s = 0;
-    for (const { c, p, k } of f) {
-      const K = k === 'one' ? 1 : k === 'e' ? Math.exp(x) : k === 'sin' ? Math.sin(x) : k === 'cos' ? Math.cos(x) : Math.log(x);
-      s += c * Math.pow(x, p) * K;
+  function pow(b, e) {
+    if (Math.abs(e) < 1e-12) return ONE;
+    if (Math.abs(e - 1) < 1e-12) return b;
+    e = rnd(e);
+    if (isN(b)) {
+      const v = realPow(b.v, e);
+      if (!isFinite(v)) fail(b.v === 0 ? '0 で割ることはできません' : '実数の範囲で計算できません');
+      return N(v);
     }
-    return s;
+    if (b.t === 'pow') return pow(b.b, b.e * e);
+    if (b.t === 'fn' && b.f === 'exp') return fn('exp', mul(N(e), b.a));
+    if (b.t === 'mul') {
+      const [c] = splitCoef(b);
+      if (c > 0 || Number.isInteger(e)) return mul(...b.a.map(f => pow(f, e)));
+    }
+    if (b.t === 'add' && Number.isInteger(e) && e >= 2 && e <= 4 && b.a.length <= 4) {
+      // (a+b)ⁿ を展開する
+      const terms = z => z.t === 'add' ? z.a : [z];
+      let r = b;
+      for (let i = 1; i < e; i++) { const cur = r; r = add(...terms(cur).flatMap(t => b.a.map(u => mul(t, u)))); }
+      return r;
+    }
+    return { t: 'pow', b, e };
   }
-  const cmpRank = (a, b) => { for (let i = 0; i < a.length; i++) if (!near(a[i], b[i])) return a[i] - b[i]; return 0; };
-  // 極限：{ r: 'zero' | 'const' | 'inf' }、扱えないときは例外
-  function limitF(f, kind) {
-    if (!f.length) return { r: 'zero' };
-    const infs = []; let C = 0; const osc = [];
-    for (const t of f) {
-      const { c, p, k } = t;
-      if (kind === '0') {
-        let q = p, lg = k === 'log';
-        if (k === 'sin') q = p + 1;
-        if (lg) { if (q > EPS) continue; infs.push([-q, 1]); continue; }
-        if (q > EPS) continue;
-        if (near(q, 0)) { C += c; continue; }
-        infs.push([-q, 0]);
-      } else if (kind === '-inf') {
-        if (k === 'log' || !near(p, Math.round(p))) fail('x→−∞ は定義域の外です（log x や √x は x<0 で定義されません）');
-        if (k === 'e') continue;
-        if (k === 'one') { if (p > EPS) infs.push([0, p, 0]); else if (near(p, 0)) C += c; continue; }
-        if (p > EPS) infs.push([0, p, 0]); else if (near(p, 0)) osc.push(t);
-      } else {
-        if (k === 'e') { infs.push([1, p, 0]); continue; }
-        if (k === 'log') { if (p > -EPS) infs.push([0, p, 1]); continue; }
-        if (k === 'one') { if (p > EPS) infs.push([0, p, 0]); else if (near(p, 0)) C += c; continue; }
-        if (p > EPS) infs.push([0, p, 0]); else if (near(p, 0)) osc.push(t);
+  // 負の数の 1/3 乗など、実数で計算できる累乗はその値を返す
+  function realPow(b, e) {
+    if (b >= 0 || Number.isInteger(e)) return Math.pow(b, e);
+    for (let q = 1; q <= 64; q++) {
+      const p = Math.round(e * q);
+      if (Math.abs(e * q - p) < 1e-9) return q % 2 ? (p % 2 ? -1 : 1) * Math.pow(-b, e) : NaN;
+    }
+    return NaN;
+  }
+  const FNV = { sin: Math.sin, cos: Math.cos, exp: Math.exp, log: v => v > 0 ? Math.log(v) : NaN, asin: v => Math.abs(v) <= 1 ? Math.asin(v) : NaN, acos: v => Math.abs(v) <= 1 ? Math.acos(v) : NaN, atan: Math.atan };
+  function fn(f, a) {
+    if (isN(a)) {
+      const v = FNV[f](a.v);
+      if (!isFinite(v)) fail('実数の範囲で定義されない値になります');
+      return N(v);
+    }
+    if (f === 'exp' && a.t === 'fn' && a.f === 'log') return a.a;
+    if (f === 'log') {
+      if (a.t === 'fn' && a.f === 'exp') return a.a;
+      if (a.t === 'pow') return mul(N(a.e), fn('log', a.b));
+      if (a.t === 'mul') { const [c, rest] = splitCoef(a); if (c > 0) return add(...(c !== 1 ? [N(Math.log(c))] : []), ...(rest.t === 'mul' ? rest.a : [rest]).map(g => fn('log', g))); }
+    }
+    if (f === 'sin' && a.t === 'fn' && a.f === 'asin') return a.a;
+    if (f === 'cos' && a.t === 'fn' && a.f === 'acos') return a.a;
+    return { t: 'fn', f, a };
+  }
+  // ---------- 数値計算 ----------
+  const evCache = new Map();
+  function ev(e, x) {
+    switch (e.t) {
+      case 'n': return e.v;
+      case 'x': return x;
+      case 'add': { let s = 0; for (const c of e.a) s += ev(c, x); return s; }
+      case 'mul': { let s = 1; for (const c of e.a) s *= ev(c, x); return s; }
+      case 'pow': return realPow(ev(e.b, x), e.e);
+      case 'fn': return FNV[e.f](ev(e.a, x));
+      case 'int': return evInt(e, x);
+      case 'inv': return evInv(e, x);
+    }
+    return NaN;
+  }
+  // 積分の下端：被積分関数が定義される点（0, 1, …）から x まで数値積分する
+  function evInt(e, x) {
+    const k = 'I' + key(e.a) + '@' + x;
+    if (evCache.has(k)) return evCache.get(k);
+    let a0 = [0, 1, 0.5, 2, -1, -0.5].find(t => isFinite(ev(e.a, t)));
+    let v = NaN;
+    if (a0 !== undefined && isFinite(x)) {
+      const n = 120, h = (x - a0) / n;
+      let s = ev(e.a, a0) + ev(e.a, x);
+      for (let i = 1; i < n; i++) s += ev(e.a, a0 + i * h) * (i % 2 ? 4 : 2);
+      v = s * h / 3;
+    }
+    if (evCache.size > 20000) evCache.clear();
+    evCache.set(k, v);
+    return v;
+  }
+  // 逆関数：f(y) = x となる y を探す（0 に近い解を選ぶ）
+  function evInv(e, x) {
+    const k = 'V' + key(e.a) + '@' + x;
+    if (evCache.has(k)) return evCache.get(k);
+    let best = NaN;
+    if (isFinite(x)) {
+      const g = y => ev(e.a, y) - x;
+      const grid = [];
+      for (let y = 0; y <= 60; y += 0.25) { grid.push(y); if (y) grid.push(-y); }
+      grid.sort((p, q) => Math.abs(p) - Math.abs(q) || p - q);
+      for (const y of grid) {
+        const y2 = y + (y >= 0 ? 0.25 : -0.25);
+        let lo = Math.min(y, y2), hi = Math.max(y, y2), glo = g(lo), ghi = g(hi);
+        if (!isFinite(glo) || !isFinite(ghi)) continue;
+        if (glo === 0) { best = lo; break; }
+        if (glo * ghi > 0) continue;
+        for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2, gm = g(m); if (!isFinite(gm)) break; if (gm * glo > 0) { lo = m; glo = gm; } else hi = m; }
+        best = (lo + hi) / 2; break;
       }
     }
-    if (infs.length) {
-      if (kind !== '0') return { r: 'inf' };
-      // x→0 で同じ強さの発散が打ち消し合うかもしれないときは数値で確かめる
-      infs.sort((a, b) => cmpRank(b, a));
-      if (infs.length < 2 || cmpRank(infs[0], infs[1]) !== 0) return { r: 'inf' };
-      const v3 = Math.abs(evalF(f, 1e-3)), v5 = Math.abs(evalF(f, 1e-5));
-      if (v5 > 1e3 || v5 > 4 * v3 + 1) return { r: 'inf' };
-      const v = evalF(f, 1e-7);
-      return Math.abs(v) < 1e-5 ? { r: 'zero' } : { r: 'const', v: Math.round(v * 1e6) / 1e6 };
-    }
-    if (osc.length) {
-      if (kind === '+inf' || kind === '-inf') fail('sin・cos が振動するので極限がありません（liminf・limsup なら使えます）');
-      let lo = Infinity, hi = -Infinity;
-      for (let i = 0; i < 20000; i++) { const x = 1e4 + i * 0.01; const v = evalF(osc, x); lo = Math.min(lo, v); hi = Math.max(hi, v); }
-      C += kind === 'liminf' ? lo : hi;
-      C = Math.round(C * 1e4) / 1e4;
-    }
-    return Math.abs(C) < 1e-6 ? { r: 'zero' } : { r: 'const', v: C };
+    if (evCache.size > 20000) evCache.clear();
+    evCache.set(k, best);
+    return best;
   }
-  const sameShape = (f, g) => f.length === g.length && f.length > 0 && (() => {
-    const ratio = g[0].c / f[0].c;
-    return f.every((t, i) => t.k === g[i].k && near(t.p, g[i].p) && Math.abs(g[i].c - t.c * ratio) < 1e-6 * Math.max(1, Math.abs(g[i].c)));
-  })();
+  const PTS = [0.093, 0.27, 0.52, 0.83, 1.17, 1.61, 2.33, 3.07, -0.13, -0.41, -0.77, -1.3, -1.9, -2.7, 4.4, 6.1, -4.9, 9.3];
+  const finitePts = e => PTS.map(x => [x, ev(e, x)]).filter(([, v]) => isFinite(v));
+  // どこかで定義されているか（実数の範囲で定義されない関数は作れない）
+  const domCache = new Map();
+  function definedSomewhere(e) {
+    const k = key(e);
+    if (domCache.has(k)) return domCache.get(k);
+    let ok = finitePts(e).length > 0;
+    for (let x = -30; !ok && x <= 30; x += 0.125) if (isFinite(ev(e, x))) ok = true;
+    for (const x of [1e-3, 1e-6, -1e-3, 50, 100, -50, -100]) if (!ok && isFinite(ev(e, x))) ok = true;
+    domCache.set(k, ok);
+    return ok;
+  }
+  function isZeroF(e) {
+    if (isN(e)) return Math.abs(e.v) < 1e-12;
+    const pts = finitePts(e);
+    return pts.length >= 3 && pts.every(([, v]) => Math.abs(v) < 1e-9);
+  }
+  // f/g がどこでも同じ定数なら、その定数を返す
+  function constRatio(f, g) {
+    const r = [];
+    for (const x of PTS) { const a = ev(f, x), b = ev(g, x); if (isFinite(a) && isFinite(b) && Math.abs(b) > 1e-12) r.push(a / b); }
+    if (r.length < 4) return null;
+    return r.every(q => Math.abs(q - r[0]) < 1e-7 * Math.max(1, Math.abs(r[0]))) ? r[0] : null;
+  }
+  // 線形従属：一方が他方の定数倍
+  const sameShape = (f, g) => {
+    if (!f || !g) return false;
+    const r = constRatio(g, f);
+    return r !== null && Math.abs(r) > 1e-12;
+  };
+
+  // ---------- 微分 ----------
+  const dCache = new Map();
+  function deriv(e) {
+    const k = key(e);
+    if (dCache.has(k)) return dCache.get(k);
+    const r = derivRaw(e);
+    if (dCache.size > 5000) dCache.clear();
+    dCache.set(k, r);
+    return r;
+  }
+  const sqrt1m = u => pow(add(ONE, mul(N(-1), pow(u, 2))), -0.5); // 1/√(1−u²)
+  function derivRaw(e) {
+    switch (e.t) {
+      case 'n': return ZERO;
+      case 'x': return ONE;
+      case 'add': return add(...e.a.map(deriv));
+      case 'mul': return add(...e.a.map((f, i) => mul(deriv(f), ...e.a.filter((_, j) => j !== i))));
+      case 'pow': return mul(N(e.e), pow(e.b, e.e - 1), deriv(e.b));
+      case 'fn': {
+        const u = e.a, du = deriv(u);
+        switch (e.f) {
+          case 'sin': return mul(fn('cos', u), du);
+          case 'cos': return mul(N(-1), fn('sin', u), du);
+          case 'exp': return mul(e, du);
+          case 'log': return mul(du, pow(u, -1));
+          case 'asin': return mul(du, sqrt1m(u));
+          case 'acos': return mul(N(-1), du, sqrt1m(u));
+          case 'atan': return mul(du, pow(add(ONE, pow(u, 2)), -1));
+        }
+        break;
+      }
+      case 'int': return e.a;
+      case 'inv': {
+        // (f⁻¹)' = 1 / f'(f⁻¹(x))
+        const dfa = deriv(e.a);
+        if (!hasX(dfa)) return pow(dfa, -1);
+        return pow(substInv(dfa, e), -1);
+      }
+    }
+    return ZERO;
+  }
+  // f'(f⁻¹(x)) のように、x に逆関数のノードを代入する
+  function substInv(e, node) {
+    switch (e.t) {
+      case 'n': return e;
+      case 'x': return node;
+      case 'add': return add(...e.a.map(c => substInv(c, node)));
+      case 'mul': return mul(...e.a.map(c => substInv(c, node)));
+      case 'pow': return pow(substInv(e.b, node), e.e);
+      case 'fn': return fn(e.f, substInv(e.a, node));
+      default: return e;
+    }
+  }
+
+  // ---------- 積分（式で求まらなければ ∫ のまま残す。積分定数は 0） ----------
+  const iCache = new Map();
+  function integ(e) {
+    const k = key(e);
+    if (iCache.has(k)) return iCache.get(k);
+    let r = null;
+    try { r = tryInt(e, 0); } catch (err) { if (!(err instanceof MathErr)) throw err; r = null; }
+    // 念のため、微分して元に戻るか数値で確かめる
+    if (r) {
+      const dr = deriv(r);
+      const ok = PTS.every(x => { const a = ev(dr, x), b = ev(e, x); return !isFinite(b) || !isFinite(a) || Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b)); })
+        && PTS.some(x => isFinite(ev(dr, x)) && isFinite(ev(e, x)));
+      if (!ok) r = null;
+    }
+    if (!r) r = { t: 'int', a: e };
+    if (iCache.size > 3000) iCache.clear();
+    iCache.set(k, r);
+    return r;
+  }
+  const linCoef = u => { const du = deriv(u); return isN(du) && du.v !== 0 ? du.v : null; };
+  const sq1m = u => pow(add(ONE, mul(N(-1), pow(u, 2))), 0.5);
+  // 外側の関数の原始関数（u についての）
+  function outer(kind, u, p) {
+    switch (kind) {
+      case 'sin': return mul(N(-1), fn('cos', u));
+      case 'cos': return fn('sin', u);
+      case 'exp': return fn('exp', u);
+      case 'log': return add(mul(u, fn('log', u)), mul(N(-1), u));
+      case 'asin': return add(mul(u, fn('asin', u)), sq1m(u));
+      case 'acos': return add(mul(u, fn('acos', u)), mul(N(-1), sq1m(u)));
+      case 'atan': return add(mul(u, fn('atan', u)), mul(N(-0.5), fn('log', add(ONE, pow(u, 2)))));
+      case 'pow': return Math.abs(p + 1) < 1e-12 ? fn('log', u) : mul(N(1 / (p + 1)), pow(u, p + 1));
+      case 'sin2': return add(mul(N(0.5), u), mul(N(-0.25), fn('sin', mul(N(2), u))));
+      case 'cos2': return add(mul(N(0.5), u), mul(N(0.25), fn('sin', mul(N(2), u))));
+    }
+    return null;
+  }
+  // 因子から「外側の関数・内側の式」の候補を作る
+  function shapes(f) {
+    const r = [];
+    if (f.t === 'fn') r.push({ kind: f.f, u: f.a });
+    if (f.t === 'pow') {
+      if (Math.abs(f.e - 2) < 1e-12 && f.b.t === 'fn' && (f.b.f === 'sin' || f.b.f === 'cos')) r.push({ kind: f.b.f + '2', u: f.b.a });
+      r.push({ kind: 'pow', u: f.b, p: f.e });
+    }
+    if (f.t !== 'x') r.push({ kind: 'pow', u: f, p: 1 });
+    return r;
+  }
+  function tryInt(e, depth) {
+    if (depth > 8 || size(e) > 120) return null;
+    if (!hasX(e)) return mul(e, X);
+    if (e.t === 'add') {
+      const ok = [], bad = [];
+      for (const t of e.a) { const r = tryInt(t, depth + 1); if (r) ok.push(r); else bad.push(t); }
+      if (!ok.length) return null;
+      return add(...ok, ...(bad.length ? [{ t: 'int', a: add(...bad) }] : []));
+    }
+    const [c, rest] = splitCoef(e);
+    if (c !== 1) { const r = tryInt(rest, depth + 1); return r && mul(N(c), r); }
+    if (e.t === 'x') return mul(N(0.5), pow(X, 2));
+    const fs = e.t === 'mul' ? e.a : [e];
+    // 1) 1つの因子で、中身が一次式：sin(2x+1)、(3x−1)⁵ など
+    if (fs.length === 1) for (const s of shapes(e)) {
+      if (s.kind === 'pow' && s.p === 1) continue;
+      const a = linCoef(s.u);
+      if (a !== null) { const o = outer(s.kind, s.u, s.p); if (o) return mul(N(1 / a), o); }
+    }
+    // 2) 置換積分：g(u)·u' の形
+    for (let i = 0; i < fs.length; i++) {
+      const others = fs.filter((_, j) => j !== i);
+      const restE = others.length ? mul(...others) : ONE;
+      for (const s of shapes(fs[i])) {
+        if (s.kind === 'pow' && s.p === 1 && fs.length === 1) continue;
+        const du = deriv(s.u);
+        if (isZeroF(du)) continue;
+        const k = constRatio(restE, du);
+        if (k !== null) { const o = outer(s.kind, s.u, s.p); if (o) return mul(N(k), o); }
+      }
+    }
+    if (fs.length <= 2) {
+      const xp = fs.find(f => f.t === 'x' || (f.t === 'pow' && f.b.t === 'x'));
+      const n = !xp ? 0 : xp.t === 'x' ? 1 : xp.e;
+      const other = fs.length === 2 ? fs.find(f => f !== xp) : (xp ? null : fs[0]);
+      // 3) 部分積分：xⁿ × (eˣ, sin, cos の一次式)
+      if (other && other.t === 'fn' && ['exp', 'sin', 'cos'].includes(other.f) && linCoef(other.a) !== null && Number.isInteger(n) && n >= 1 && n <= 8) {
+        const io = tryInt(other, depth + 1);
+        const r2 = io && tryInt(mul(N(n), pow(X, n - 1), io), depth + 1);
+        if (r2) return add(mul(pow(X, n), io), mul(N(-1), r2));
+      }
+      // 4) 部分積分：xᵖ × (log, arcsin, arccos, arctan)
+      if (other && other.t === 'fn' && ['log', 'asin', 'acos', 'atan'].includes(other.f) && linCoef(other.a) !== null && Math.abs(n + 1) > 1e-12) {
+        const P = mul(N(1 / (n + 1)), pow(X, n + 1));
+        const r2 = tryInt(mul(P, deriv(other)), depth + 1);
+        if (r2) return add(mul(P, other), mul(N(-1), r2));
+      }
+      // 5) eᵘ × sin v / cos v（u, v は一次式）
+      if (fs.length === 2) {
+        const ex = fs.find(f => f.t === 'fn' && f.f === 'exp'), tr = fs.find(f => f.t === 'fn' && (f.f === 'sin' || f.f === 'cos'));
+        const a = ex && linCoef(ex.a), b = tr && linCoef(tr.a);
+        if (ex && tr && a !== null && b !== null) {
+          const s = fn('sin', tr.a), co = fn('cos', tr.a), d = 1 / (a * a + b * b);
+          return tr.f === 'sin' ? mul(N(d), ex, add(mul(N(a), s), mul(N(-b), co))) : mul(N(d), ex, add(mul(N(a), co), mul(N(b), s)));
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---------- √・log・逆関数 ----------
+  function checkDomain(e) { if (!definedSomewhere(e)) fail('実数の範囲ではどこでも定義されない関数になります'); return e; }
+  const sqrtF = f => checkDomain(pow(f, 0.5));
+  const logF = f => checkDomain(fn('log', f));
+  function invF(f) {
+    if (!hasX(f)) fail('定数関数には逆関数がありません');
+    if (f.t === 'inv') return f.a;
+    const r = peel(f, X);
+    return checkDomain(r || { t: 'inv', a: f });
+  }
+  // y = f(x) を x について解く（外側から順に逆の操作をする）
+  function peel(e, Y) {
+    switch (e.t) {
+      case 'x': return Y;
+      case 'add': {
+        const withX = e.a.filter(hasX);
+        if (withX.length !== 1) return null;
+        const c = add(...e.a.filter(t => !hasX(t)));
+        return peel(withX[0], add(Y, mul(N(-1), c)));
+      }
+      case 'mul': {
+        const withX = e.a.filter(hasX);
+        if (withX.length !== 1) return null;
+        const k = mul(...e.a.filter(t => !hasX(t)));
+        return peel(withX[0], mul(Y, pow(k, -1)));
+      }
+      case 'pow': return peel(e.b, pow(Y, 1 / e.e));
+      case 'fn': {
+        const inner = { exp: () => fn('log', Y), log: () => fn('exp', Y), sin: () => fn('asin', Y), cos: () => fn('acos', Y), asin: () => fn('sin', Y), acos: () => fn('cos', Y), atan: () => mul(fn('sin', Y), pow(fn('cos', Y), -1)) }[e.f];
+        return inner ? peel(e.a, inner()) : null;
+      }
+    }
+    return null;
+  }
+  const div = (f, g) => { if (isZeroF(g)) fail('0 で割ることはできません'); return checkDomain(mul(f, pow(g, -1))); };
+
+  // ---------- 極限 ----------
+  // 結果：{k:'n',v,z}（有限。v=0 のとき z は近づく向きの符号）/ {k:'i',s}（±∞）/ {k:'b',lo,hi}（有界な振動）
+  //       {k:'U'}（振動しながら発散）/ {k:'D'}（定義域の外）/ {k:'?'}（不定形が残った）
+  const Ln = (v, z = 0) => ({ k: 'n', v, z: v === 0 ? z : Math.sign(v) });
+  const Li = s => ({ k: 'i', s });
+  const LQ = { k: '?' }, LD = { k: 'D' }, LU = { k: 'U' };
+  const isZ = A => A.k === 'n' && Math.abs(A.v) < 1e-12;
+  const sg = A => A.k === 'n' ? (Math.abs(A.v) < 1e-12 ? A.z : Math.sign(A.v)) : A.k === 'i' ? A.s : 0;
+  function addL(A, B) {
+    if (A.k === 'D' || B.k === 'D') return LD;
+    if (A.k === '?' || B.k === '?') return LQ;
+    if (A.k === 'n' && B.k === 'n') { const v = A.v + B.v; return Math.abs(v) < 1e-12 ? Ln(0, isZ(A) && isZ(B) && A.z === B.z ? A.z : (isZ(A) ? B.z : isZ(B) ? A.z : 0)) : Ln(v); }
+    if (A.k === 'i' && B.k === 'i') return A.s === B.s ? A : LQ;
+    if (A.k === 'i' || B.k === 'i') { const I = A.k === 'i' ? A : B, O = A.k === 'i' ? B : A; return O.k === 'U' ? LQ : I; }
+    if (A.k === 'U' || B.k === 'U') return LU;
+    const lo = (A.k === 'b' ? A.lo : A.v) + (B.k === 'b' ? B.lo : B.v), hi = (A.k === 'b' ? A.hi : A.v) + (B.k === 'b' ? B.hi : B.v);
+    return { k: 'b', lo, hi };
+  }
+  function mulL(A, B) {
+    if (A.k === 'D' || B.k === 'D') return LD;
+    if (A.k === '?' || B.k === '?') return LQ;
+    if (A.k === 'n' && B.k === 'n') { const v = A.v * B.v; return Math.abs(v) < 1e-12 ? Ln(0, sg(A) * sg(B)) : Ln(v); }
+    if (A.k === 'n' || B.k === 'n') {
+      const C = A.k === 'n' ? A : B, O = A.k === 'n' ? B : A;
+      if (isZ(C)) return O.k === 'b' ? Ln(0, 0) : LQ;
+      if (O.k === 'i') return Li(O.s * Math.sign(C.v));
+      if (O.k === 'U') return LU;
+      return C.v > 0 ? { k: 'b', lo: O.lo * C.v, hi: O.hi * C.v } : { k: 'b', lo: O.hi * C.v, hi: O.lo * C.v };
+    }
+    if (A.k === 'i' && B.k === 'i') return Li(A.s * B.s);
+    if (A.k === 'U' || B.k === 'U') return LU;
+    if (A.k === 'i' || B.k === 'i') { const I = A.k === 'i' ? A : B, O = A.k === 'i' ? B : A; return O.lo > 0 ? I : O.hi < 0 ? Li(-I.s) : LU; }
+    const ps = [A.lo * B.lo, A.lo * B.hi, A.hi * B.lo, A.hi * B.hi];
+    return { k: 'b', lo: Math.min(...ps), hi: Math.max(...ps) };
+  }
+  function powL(A, p) {
+    if (A.k === 'D' || A.k === '?') return A;
+    const isInt = Number.isInteger(p), odd = isInt && Math.abs(p) % 2 === 1;
+    if (A.k === 'n') {
+      if (!isZ(A)) { const v = realPow(A.v, p); return isFinite(v) ? Ln(v) : (isNaN(v) ? LD : Li(1)); }
+      const z = A.z;
+      if (p > 0) return z > 0 ? Ln(0, 1) : z < 0 ? (isInt ? Ln(0, odd ? -1 : 1) : (realPow(-1, p) === -1 ? Ln(0, -1) : LD)) : Ln(0, 0);
+      if (z > 0) return Li(1);
+      if (z < 0) { const s = realPow(-1, p); return isNaN(s) ? LD : Li(s); }
+      return LU;
+    }
+    if (A.k === 'i') {
+      if (A.s > 0) return p > 0 ? Li(1) : Ln(0, 1);
+      const s = realPow(-1, p);
+      if (isNaN(s)) return LD;
+      return p > 0 ? Li(s) : Ln(0, s);
+    }
+    if (A.k === 'U') return p > 0 ? LU : LQ;
+    // 有界な振動
+    if (p < 0 && A.lo <= 0 && A.hi >= 0) return LU;
+    if (!isInt && A.lo < 0) return LD;
+    const vs = [realPow(A.lo, p), realPow(A.hi, p)];
+    if (A.lo < 0 && A.hi > 0 && p > 0) vs.push(0);
+    return { k: 'b', lo: Math.min(...vs), hi: Math.max(...vs) };
+  }
+  function fnL(f, A) {
+    if (A.k === 'D' || A.k === '?') return A;
+    if (f === 'sin' || f === 'cos') {
+      if (A.k === 'n') { const v = FNV[f](A.v); return f === 'sin' && isZ(A) ? Ln(0, A.z) : Ln(Math.abs(v) < 1e-15 ? 0 : v); }
+      return { k: 'b', lo: -1, hi: 1 };
+    }
+    if (f === 'exp') {
+      if (A.k === 'n') return Ln(Math.exp(A.v));
+      if (A.k === 'i') return A.s > 0 ? Li(1) : Ln(0, 1);
+      if (A.k === 'b') return { k: 'b', lo: Math.exp(A.lo), hi: Math.exp(A.hi) };
+      return LU;
+    }
+    if (f === 'log') {
+      if (A.k === 'n') { if (A.v > 1e-12) return Ln(Math.log(A.v)); if (isZ(A) && A.z > 0) return Li(-1); return LD; }
+      if (A.k === 'i') return A.s > 0 ? Li(1) : LD;
+      if (A.k === 'b') return A.lo > 0 ? { k: 'b', lo: Math.log(A.lo), hi: Math.log(A.hi) } : LD;
+      return LD;
+    }
+    if (f === 'asin' || f === 'acos') {
+      if (A.k === 'n') return Math.abs(A.v) <= 1 + 1e-12 ? Ln(FNV[f](Math.max(-1, Math.min(1, A.v)))) : LD;
+      if (A.k === 'b' && A.lo >= -1 && A.hi <= 1) { const a = FNV[f](A.lo), b = FNV[f](A.hi); return { k: 'b', lo: Math.min(a, b), hi: Math.max(a, b) }; }
+      return LD;
+    }
+    if (f === 'atan') {
+      if (A.k === 'n') return Ln(Math.atan(A.v), A.z);
+      if (A.k === 'i') return Ln(A.s * Math.PI / 2);
+      if (A.k === 'b') return { k: 'b', lo: Math.atan(A.lo), hi: Math.atan(A.hi) };
+      return LQ;
+    }
+    return LQ;
+  }
+  function quotL(nE, dE, P, depth) {
+    const A = limitE(nE, P, depth), B = limitE(dE, P, depth);
+    if ((isZ(A) && isZ(B)) || (A.k === 'i' && B.k === 'i')) {
+      if (depth >= 6) return LQ;
+      // ロピタルの定理
+      return limitE(mul(deriv(nE), pow(deriv(dE), -1)), P, depth + 1);
+    }
+    return mulL(A, powL(B, -1));
+  }
+  function limitE(e, P, depth = 0) {
+    switch (e.t) {
+      case 'n': return Ln(e.v, 0);
+      case 'x': return P === '+inf' ? Li(1) : P === '-inf' ? Li(-1) : Ln(0, 1);
+      case 'pow': return powL(limitE(e.b, P, depth), e.e);
+      case 'fn': return fnL(e.f, limitE(e.a, P, depth));
+      case 'add': {
+        let r = e.a.map(t => limitE(t, P, depth)).reduce(addL);
+        if (r.k === '?' && depth < 6) {
+          // 一番大きく発散する項でくくる：t₁(1 + 残り/t₁)
+          const ls = e.a.map(t => limitE(t, P, depth));
+          const i = ls.findIndex(L => L.k === 'i');
+          if (i >= 0) {
+            const t1 = e.a[i], others = add(...e.a.filter((_, j) => j !== i));
+            const R = quotL(others, t1, P, depth + 1);
+            const s = addL(Ln(1), R);
+            if (!(isZ(s))) r = mulL(ls[i], s);
+          }
+          if (r.k === '?') {
+            // 通分して1つの分数にしてからロピタル：(eˣ − 1)/x など
+            const dens = new Map();
+            for (const t of e.a) for (const f of (t.t === 'mul' ? t.a : [t])) if (f.t === 'pow' && f.e < 0) { const k = key(f.b), d = dens.get(k); if (!d || d.e < -f.e) dens.set(k, { b: f.b, e: -f.e }); }
+            if (dens.size) { const D = mul(...[...dens.values()].map(d => pow(d.b, d.e))); r = quotL(mul(e, D), D, P, depth + 1); }
+          }
+        }
+        return r;
+      }
+      case 'mul': {
+        const nums = [], dens = [];
+        for (const f of e.a) { if (f.t === 'pow' && f.e < 0) dens.push(pow(f.b, -f.e)); else nums.push(f); }
+        if (dens.length && nums.some(hasX)) return quotL(mul(...nums), mul(...dens), P, depth);
+        const ls = e.a.map(f => limitE(f, P, depth));
+        let r = ls.reduce(mulL);
+        if (r.k === '?' && depth < 6) {
+          // 0 × ∞：0 になる因子 / (残りの逆数) にしてロピタル
+          const zs = e.a.filter((_, i) => isZ(ls[i])), rest = e.a.filter((_, i) => !isZ(ls[i]));
+          if (zs.length && rest.length) {
+            r = quotL(mul(...rest), pow(mul(...zs), -1), P, depth + 1);
+            if (r.k === '?') r = quotL(mul(...zs), pow(mul(...rest), -1), P, depth + 1);
+          }
+        }
+        return r;
+      }
+    }
+    return LQ; // ∫ や逆関数のノードは数値で調べる
+  }
+  // 数値で極限の様子を調べる（式で決まらなかったときの最後の手段）
+  function numLimit(e, P) {
+    const scales = P === '0' ? [1e-2, 1e-3, 1e-4, 1e-5, 1e-6] : [1e2, 1e3, 1e4, 1e5, 1e6];
+    const st = [];
+    for (const s of scales) {
+      const vs = [];
+      for (let i = 0; i <= 60; i++) {
+        const x = P === '0' ? s * (1 + i / 60) : (P === '-inf' ? -1 : 1) * (s + i * 0.5);
+        const v = ev(e, x);
+        if (!isNaN(v)) vs.push(v);
+      }
+      if (vs.length < 30) { st.push(null); continue; }
+      st.push({ lo: Math.min(...vs), hi: Math.max(...vs), m: vs.reduce((a, b) => a + b, 0) / vs.length });
+    }
+    if (st.every(s => !s)) return LD;
+    const ok = st.filter(Boolean);
+    if (ok.length < 3) return LQ;
+    const L = ok[ok.length - 1], F = ok[0];
+    if (!isFinite(L.m)) return Li(Math.sign(L.hi === Infinity ? 1 : L.lo === -Infinity ? -1 : L.m));
+    const spread = L.hi - L.lo;
+    if (spread > 1e-3 * (1 + Math.abs(L.m))) return spread > 10 * (F.hi - F.lo) + 1 ? LU : { k: 'b', lo: L.lo, hi: L.hi };
+    if (Math.abs(L.m) > 1e9) return Li(Math.sign(L.m));
+    const ms = ok.map(s => s.m), d = ms.slice(1).map((m, i) => m - ms[i]);
+    const dl = d[d.length - 1], df = d[0];
+    if (Math.abs(dl) < 1e-6 * (1 + Math.abs(L.m))) return Ln(Math.abs(L.m) < 1e-7 ? 0 : L.m, Math.sign(L.m));
+    if (d.every(q => Math.sign(q) === Math.sign(dl)) && Math.abs(dl) > 0.3 * Math.abs(df)) return Li(Math.sign(dl));
+    return Ln(Math.abs(L.m) < 1e-5 ? 0 : L.m, Math.sign(L.m));
+  }
+  // 数値で求めた値を、近いきれいな数（1/2, π/4, √2 など）にそろえる
+  function snap(v) {
+    if (Math.abs(v) < 1e-4) return 0;
+    const a = Math.abs(v), s = Math.sign(v);
+    for (const c of [1, Math.PI, Math.E]) for (let d = 1; d <= 24; d++) { const n = Math.round(a / c * d); if (n && Math.abs(a / c * d - n) < 2e-5 * d * (a / c)) return s * n * c / d; }
+    for (let d = 1; d <= 12; d++) { const q = a * a * d * d, n = Math.round(q); if (n > 1 && Math.abs(q - n) < 4e-5 * q) return s * Math.sqrt(n) / d; }
+    return +v.toPrecision(6);
+  }
+  // 有界な振動の下限・上限を数値で正確に測る
+  function oscRange(e) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < 6000; i++) { const v = ev(e, 1e4 + i * 0.02); if (isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+    return { lo: snap(lo), hi: snap(hi) };
+  }
+  // カードの極限：{ r: 'zero' | 'const' | 'inf' }、使えないときは例外
+  const limCache = new Map();
+  function limitF(f, kind) {
+    const k = key(f) + '|' + kind;
+    if (limCache.has(k)) { const c = limCache.get(k); if (c.err) fail(c.err); return c; }
+    let res;
+    try { res = limitRaw(f, kind); } catch (err) { if (err instanceof MathErr) { limCache.set(k, { err: err.message }); } throw err; }
+    if (limCache.size > 3000) limCache.clear();
+    limCache.set(k, res);
+    return res;
+  }
+  function limitRaw(f, kind) {
+    if (isZeroF(f)) return { r: 'zero' };
+    const P = kind === 'liminf' || kind === 'limsup' ? '+inf' : kind;
+    let L;
+    try { L = limitE(f, P); } catch (err) { if (!(err instanceof MathErr)) throw err; L = LQ; }
+    if (L.k === '?') { L = numLimit(f, P); if (L.k === 'n') L = Ln(snap(L.v)); }
+    if (L.k === 'b' && (kind === 'liminf' || kind === 'limsup')) { const r = oscRange(f); L = { k: 'b', ...r }; }
+    if (L.k === 'D') fail('定義域の外です（例：x→−∞ での log x や √x、x→0 での arcsin(1/x) など）');
+    if (L.k === '?') fail('この極限はこのゲームでは判定できません');
+    if (L.k === 'i' || L.k === 'U') return { r: 'inf' };
+    if (L.k === 'b') {
+      if (kind !== 'liminf' && kind !== 'limsup') fail('振動するので極限がありません（liminf・limsup なら使えます）');
+      const v = kind === 'liminf' ? L.lo : L.hi;
+      return Math.abs(v) < 1e-9 ? { r: 'zero' } : { r: 'const', v };
+    }
+    const v = Math.abs(L.v) < 1e-10 ? 0 : rnd(L.v);
+    return v === 0 ? { r: 'zero' } : { r: 'const', v };
+  }
 
   // ---------- 表示 ----------
   function fmtNum(v) {
     const a = Math.abs(v);
+    for (const [c, name] of [[Math.PI, 'π'], [Math.E, 'e']]) {
+      for (let d = 1; d <= 12; d++) { const n = Math.round(a / c * d); if (n && Math.abs(a / c * d - n) < 1e-9 * d) return (n === 1 ? '' : n) + name + (d === 1 ? '' : '/' + d); }
+    }
     for (let d = 1; d <= 128; d++) { const n = Math.round(a * d); if (n && Math.abs(a * d - n) < 1e-9 * d) return d === 1 ? String(n) : `${n}/${d}`; }
-    return a < 0.01 || a > 1e5 ? a.toExponential(1) : String(Math.round(a * 1000) / 1000);
+    for (let d = 1; d <= 12; d++) { const q = a * a * d * d, n = Math.round(q); if (n > 1 && Math.abs(q - n) < 1e-8 * q && Math.round(Math.sqrt(n)) ** 2 !== n) return `√${n}${d === 1 ? '' : '/' + d}`; }
+    return a < 0.01 || a > 1e5 ? a.toExponential(2) : String(Math.round(a * 1000) / 1000);
   }
-  function fmtTerm(t) {
-    const { c, p, k } = t;
-    const kh = k === 'e' ? 'e<sup>x</sup>' : k === 'sin' ? 'sin x' : k === 'cos' ? 'cos x' : k === 'log' ? 'log x' : '';
-    let xh = '';
-    if (near(p, 1)) xh = 'x';
-    else if (near(p, 0.5)) xh = '√x';
-    else if (!near(p, 0)) xh = `x<sup>${p < 0 ? '−' : ''}${fmtNum(p)}</sup>`;
-    const body = [xh, kh].filter(Boolean).join(' ');
-    const mag = fmtNum(c);
-    return { neg: c < 0, html: body ? (mag === '1' ? body : `${mag}${body}`) : mag };
+  const FN_NAME = { sin: 'sin', cos: 'cos', log: 'log', asin: 'arcsin', acos: 'arccos', atan: 'arctan' };
+  const atomic = e => e.t === 'x' || (isN(e) && e.v >= 0);
+  const par = e => atomic(e) ? h(e) : `(${h(e)})`;
+  const fnArg = a => a.t === 'x' ? ' x' : `(${h(a)})`;
+  function powHtml(b, p) {
+    if (Math.abs(p - 0.5) < 1e-12) return `√${b.t === 'x' ? 'x' : `(${h(b)})`}`;
+    const ps = (p < 0 ? '−' : '') + fmtNum(p);
+    if (b.t === 'fn' && b.f !== 'exp') return `${FN_NAME[b.f]}<sup>${ps}</sup>${fnArg(b.a)}`;
+    return `${b.t === 'x' ? 'x' : `(${h(b)})`}<sup>${ps}</sup>`;
   }
-  function fmt(f) {
-    if (!f || !f.length) return '0';
-    return f.map((t, i) => { const { neg, html } = fmtTerm(t); return i === 0 ? (neg ? '−' : '') + html : (neg ? ' − ' : ' + ') + html; }).join('');
+  // 係数を除いた積の表示（分母があれば分数にする）
+  function prodHtml(fs) {
+    const num = [], den = [];
+    for (const f of fs) { if (f.t === 'pow' && f.e < 0) den.push(pow(f.b, -f.e)); else num.push(f); }
+    const one = f => f.t === 'add' ? `(${h(f)})` : h(f);
+    const nh = num.map(one).join(' ');
+    if (!den.length) return nh;
+    const dh = den.length === 1 && den[0].t !== 'mul' ? (den[0].t === 'add' ? `(${h(den[0])})` : h(den[0])) : `(${den.map(one).join(' ')})`;
+    return `${num.length ? (num.length > 1 || num[0].t === 'add' ? `(${nh})` : nh) : '1'}/${dh}`;
   }
+  function h(e) {
+    switch (e.t) {
+      case 'n': return (e.v < 0 ? '−' : '') + fmtNum(e.v);
+      case 'x': return 'x';
+      case 'add': return e.a.map((t, i) => { const [c, rest] = splitCoef(t); const neg = c < 0; const body = neg ? (isN(t) ? fmtNum(-c) : h(mul(N(-c), rest))) : h(t); return i === 0 ? (neg ? '−' : '') + body : (neg ? ' − ' : ' + ') + body; }).join('');
+      case 'mul': {
+        const [c, rest] = splitCoef(e);
+        const fs = rest.t === 'mul' ? rest.a : [rest];
+        const body = prodHtml(fs);
+        const mag = fmtNum(c);
+        return (c < 0 ? '−' : '') + (mag === '1' ? body : (body.startsWith('1/') ? mag + body.slice(1) : `${mag}${/^[0-9]/.test(body) ? '·' : ''}${body}`));
+      }
+      case 'pow': return e.e < 0 ? prodHtml([e]) : powHtml(e.b, e.e);
+      case 'fn': return e.f === 'exp' ? `e<sup>${h(e.a)}</sup>` : `${FN_NAME[e.f]}${fnArg(e.a)}`;
+      case 'int': return `∫${atomic(e.a) || e.a.t === 'fn' || e.a.t === 'pow' ? h(e.a) : `(${h(e.a)})`}dx`;
+      case 'inv': return `逆[${h(e.a)}]`;
+    }
+    return '?';
+  }
+  const fmt = f => !f ? '0' : h(f);
+  const BASIS = { '1': ONE, x: X, x2: pow(X, 2), sin: fn('sin', X), cos: fn('cos', X), e: fn('exp', X), '0': ZERO };
 
   // ---------- カード ----------
   const CARDS = {
@@ -330,14 +865,14 @@
     cos: { sym: 'cos x', cls: 'basis', kind: '関数', desc: '自分の場の空きに置ける', n: 4 },
     e: { sym: 'e<sup>x</sup>', cls: 'basis', kind: '関数', desc: '自分の場の空きに置ける', n: 4 },
     d: { sym: 'd/dx', cls: 'deriv', kind: '微分', desc: '関数1つを微分する', n: 8 },
-    int: { sym: '∫dx', cls: 'deriv', kind: '積分', desc: '関数1つを積分する（積分定数は 0）。1ターンに2回まで続けて使える', n: 8 },
+    int: { sym: '∫dx', cls: 'deriv', kind: '積分', desc: '関数1つを積分する（積分定数は 0）。式で表せない積分は ∫…dx のまま残る。1ターンに2回まで続けて使える', n: 8 },
     nabla: { sym: '∇', cls: 'deriv', kind: 'ナブラ', desc: 'どちらかの場の関数すべてを微分する（最初のターンは使えない）', n: 10 },
     lap: { sym: 'Δ', cls: 'deriv', kind: 'ラプラシアン', desc: 'どちらかの場の関数すべてを2回微分する（最初のターンは使えない）', n: 2 },
     mul: { sym: '×', cls: 'alg', kind: '掛け算', desc: '場の関数に、手札の関数カード（0, 1, x など）を掛ける。2枚使う', n: 5 },
     div: { sym: '÷', cls: 'alg', kind: '割り算', desc: '場の関数を、手札の関数カードで割る。2枚使う', n: 5 },
-    sqrt: { sym: '√', cls: 'alg', kind: 'ルート', desc: '関数1つの平方根をとる', n: 5 },
-    inv: { sym: 'f<sup>−1</sup>', cls: 'alg', kind: '逆関数', desc: '関数1つを逆関数にする', n: 5 },
-    log: { sym: 'log', cls: 'alg', kind: '対数', desc: '関数1つの log をとる', n: 5 },
+    sqrt: { sym: '√', cls: 'alg', kind: 'ルート', desc: '関数1つの平方根をとる（√(sin x) なども可）', n: 5 },
+    inv: { sym: 'f<sup>−1</sup>', cls: 'alg', kind: '逆関数', desc: '関数1つを逆関数にする（sin x → arcsin x など。式で表せないものは 逆[…] と表示）', n: 5 },
+    log: { sym: 'log', cls: 'alg', kind: '対数', desc: '関数1つの log をとる（log(cos x) なども可）', n: 5 },
     'lim+': { sym: 'lim<br><small>x→+∞</small>', cls: 'limit', kind: '極限', desc: 'x→+∞ の極限をとる。発散・0 なら消える', n: 2 },
     'lim-': { sym: 'lim<br><small>x→−∞</small>', cls: 'limit', kind: '極限', desc: 'x→−∞ の極限をとる', n: 2 },
     lim0: { sym: 'lim<br><small>x→0</small>', cls: 'limit', kind: '極限', desc: 'x→0 の極限をとる', n: 2 },
@@ -372,7 +907,7 @@
     for (const [id, c] of Object.entries(CARDS)) for (let i = 0; i < c.n; i++) deck.push(id);
     shuffle(deck);
     G = {
-      field: [0, 1].map(() => [BASIS['1'], BASIS.x, BASIS.x2].map(f => f.map(t => ({ ...t })))),
+      field: [0, 1].map(() => [BASIS['1'], BASIS.x, BASIS.x2].map(f => JSON.parse(JSON.stringify(f)))),
       hands: [deck.splice(0, HAND), deck.splice(0, HAND)],
       deck, turn: Math.floor(Math.random() * 2), phase: 'play', winner: null, log: [], seq: 0, last: null, intUsed: 0, played: [0, 0]
     };
@@ -400,8 +935,8 @@
     const eliminate = (side, slot, why) => { S.field[side][slot] = null; msgs.push({ t: `${nameOf(side)}の関数が${why}で消滅！`, hit: true }); };
     const setF = (side, slot, f, label) => {
       const before = fmt(S.field[side][slot]);
-      if (!f.length) { eliminate(side, slot, '0 になったの'); msgs.unshift({ t: `${label}：${before} → 0` }); return; }
-      S.field[side][slot] = f;
+      if (isZeroF(f)) { eliminate(side, slot, '0 になったの'); msgs.unshift({ t: `${label}：${before} → 0` }); return; }
+      S.field[side][slot] = checkDomain(f);
       msgs.push({ t: `${label}：${before} → ${fmt(f)}` });
     };
     const getF = (side, slot) => { const f = S.field[side] && S.field[side][slot]; if (!f) fail('そこには関数がありません'); return f; };
@@ -411,7 +946,7 @@
     } else if (m.type === 'place') {
       if (!isBasisCard(card) || card === '0') fail('そのカードは場に置けません');
       if (!placeSlots(S, seat).includes(m.slot)) fail('空いているマスに置いてください');
-      S.field[seat][m.slot] = BASIS[card].map(t => ({ ...t }));
+      S.field[seat][m.slot] = JSON.parse(JSON.stringify(BASIS[card]));
       msgs.push({ t: `${fmt(BASIS[card])} を場に置いた` });
     } else if (SINGLE.includes(card)) {
       if (m.type !== 'apply') fail('対象の関数を選んでください');
@@ -425,7 +960,7 @@
         const r = limitF(f, LIMKIND[card]);
         if (r.r === 'inf') { msgs.push({ t: `${label}：${fmt(f)} → 発散` }); eliminate(m.side, m.slot, '発散'); }
         else if (r.r === 'zero') setF(m.side, m.slot, [], label);
-        else setF(m.side, m.slot, [T(r.v, 0, 'one')], label);
+        else setF(m.side, m.slot, N(r.v), label);
       }
     } else if (SIDE_OPS.includes(card)) {
       if (m.type !== 'side') fail('どちらかの場を選んでください');
@@ -441,9 +976,9 @@
       const oc = hand[m.op.hand];
       if (oc == null || !isBasisCard(oc)) fail('手札の関数カードを選んでください');
       g = BASIS[oc];
-      const r = card === 'mul' ? mul(f, g) : div(f, g);
+      const r = card === 'mul' ? checkDomain(mul(f, g)) : div(f, g);
       const lbl = `${fmt(f)} ${card === 'mul' ? '×' : '÷'} ${fmt(g)}`;
-      if (!r.length) { msgs.unshift({ t: `${lbl} = 0` }); eliminate(m.side, m.slot, '0 になったの'); }
+      if (isZeroF(r)) { msgs.unshift({ t: `${lbl} = 0` }); eliminate(m.side, m.slot, '0 になったの'); }
       else { S.field[m.side][m.slot] = r; msgs.unshift({ t: `${lbl} = ${fmt(r)}` }); }
       if (m.op.hand != null) hand.splice(Math.max(m.op.hand, m.card), 1), hand.splice(Math.min(m.op.hand, m.card), 1);
     } else fail('そのカードはここでは使えません');
@@ -508,7 +1043,7 @@
     });
     return ms;
   }
-  const fragile = f => f && f.length === 1 && f[0].k === 'one' && near(f[0].p, 0) ? 1 : 0;
+  const fragile = f => f && f.t === 'n' ? 1 : 0;
   function scoreState(S, seat) {
     const me = count(S, seat), op = count(S, 1 - seat);
     if (!op) return 1000;
@@ -858,12 +1393,13 @@
           <br>・<b>発散する</b>（例：x を lim x→+∞）
           <br>・<b>線形従属</b>になる（同じ側に定数倍の関係の関数が2つ並ぶと、片方が消える。例：x を微分すると 1 になり、すでにある 1 とかぶって消える）</li>
         <li>× と ÷ は、場の関数に<b>手札の関数カード</b>を掛けたり割ったりします（カードを2枚使います）。0 を掛ければ一発で消せます。割り算で 1 にして、すでにある 1 と線形従属にするのも有効です。</li>
-        <li>実数で計算できない演算（負の数の √、x→−∞ での log x など）や、このゲームで扱えない式になる演算はできません。使えない手は選べないようになっています。</li>
+        <li>どんな関数にも、ルール上できる演算はすべて使えます（例：sin x の逆関数 → arcsin x、eˣ·sin x、log(cos x)、√(sin x)）。初等関数で表せない積分は「∫…dx」、式で表せない逆関数は「逆[…]」のまま場に残ります。</li>
+        <li>実数の範囲でどこにも定義されない関数になる演算（√(−1)、log(−x²−1) など）、0 で割る演算、定義域の外での極限（x→−∞ での log x など）、振動して極限がない lim（x→∞ での sin x）はできません。使えない手は選べないようになっています。</li>
         <li>相手の場の関数を<b>すべて消したら勝ち</b>。山札がなくなったら、場に残った関数が多い方の勝ちです。</li>
         <li><b>積分（∫dx）は1ターンに2回まで</b>使えます。1回目の積分のあとは、もう1回積分するか、「ターンを終える」を押します（積分以外のカードは使えません）。</li>
         <li><b>∇ と Δ（ラプラシアン）は、それぞれの最初のターンには使えません</b>（2ターン目から使えます）。</li>
         <li>使い道のないカードは、手番を使って1枚捨てることもできます。</li>
-        <li>※ 東大生考案のカードゲーム「ナブラ演算子ゲーム」をもとにした簡易版です。積分定数は 0、x→0 は右側からの極限として計算します。</li>
+        <li>※ 東大生考案のカードゲーム「ナブラ演算子ゲーム」をもとにした簡易版です。積分定数は 0、x→0 は右側からの極限として計算します。計算できない極限は数値で判定します。</li>
       </ul>`);
   }
   function showCards() {
@@ -1003,7 +1539,7 @@
 
   $('back-btn').addEventListener('click', showModeSelect);
   window.addEventListener('beforeunload', cleanupPeer);
-  window.__nabla = { deriv, integ, mul, div, sqrtF, invF, logF, limitF, fmt, BASIS, T };
+  window.__nabla = { deriv, integ, mul, div, sqrtF, invF, logF, limitF, fmt, BASIS, N, X, add, pow, fn, isZeroF, sameShape, ev };
   showModeSelect();
   // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
   HubUndo.setup({
