@@ -316,20 +316,47 @@
     return NaN;
   }
   // 積分の下端：被積分関数が定義される点（0, 1, …）から x まで数値積分する
-  function evInt(e, x) {
-    const k = 'I' + key(e.a) + '@' + x;
-    if (evCache.has(k)) return evCache.get(k);
-    let a0 = [0, 1, 0.5, 2, -1, -0.5].find(t => isFinite(ev(e.a, t)));
-    let v = NaN;
-    if (a0 !== undefined && isFinite(x)) {
-      const n = 120, h = (x - a0) / n;
-      let s = ev(e.a, a0) + ev(e.a, x);
-      for (let i = 1; i < n; i++) s += ev(e.a, a0 + i * h) * (i % 2 ? 4 : 2);
-      v = s * h / 3;
+  // 計算が重くなりすぎたら打ち切る（1手の判定ごとに時間の上限を決める）
+  let deadline = Infinity, tick = 0;
+  const checkTime = () => { if (++tick % 256 === 0 && performance.now() > deadline) fail('計算が複雑すぎて判定できません'); };
+  function withDeadline(ms, f) {
+    const old = deadline; deadline = Math.min(old, performance.now() + ms);
+    try { return f(); } finally { deadline = old; }
+  }
+  // 積分は「累積の表」を作って求める：下端 a0 から刻み幅を少しずつ広げながら区間ごとに
+  // シンプソン則で足していき、途中の点は最後の区間だけ計算する。∫ が入れ子になっても計算量が増えすぎない
+  const intTables = new Map();
+  const intStep = t => 0.02 * Math.max(1, Math.abs(t) / 20);
+  function simpson(f, a, b) { return (b - a) / 6 * (f(a) + 4 * f((a + b) / 2) + f(b)); }
+  function intTable(e) {
+    const k = key(e.a);
+    let T = intTables.get(k);
+    if (!T) {
+      const a0 = [0, 1, 0.5, 2, -1, -0.5].find(t => isFinite(ev(e.a, t)));
+      T = { a0, dirs: { 1: { t: [a0], F: [0] }, '-1': { t: [a0], F: [0] } } };
+      if (intTables.size > 400) intTables.clear();
+      intTables.set(k, T);
     }
-    if (evCache.size > 20000) evCache.clear();
-    evCache.set(k, v);
-    return v;
+    return T;
+  }
+  function evInt(e, x) {
+    if (!isFinite(x)) return NaN;
+    const T = intTable(e);
+    if (T.a0 === undefined) return NaN;
+    if (x === T.a0) return 0;
+    const g = y => ev(e.a, y);
+    const dir = x > T.a0 ? 1 : -1, D = T.dirs[dir], ts = D.t, Fs = D.F;
+    // 表を x の手前まで伸ばす
+    while (dir * (ts[ts.length - 1] + dir * intStep(ts[ts.length - 1]) - x) <= 0) {
+      checkTime();
+      const a = ts[ts.length - 1], b = a + dir * intStep(a);
+      ts.push(b); Fs.push(Fs[Fs.length - 1] + simpson(g, a, b));
+      if (ts.length > 40000) return NaN;
+    }
+    // x の手前の表の点を二分探索で見つけ、残りの短い区間を足す
+    let lo = 0, hi = ts.length - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (dir * (ts[m] - x) <= 0) lo = m; else hi = m - 1; }
+    return Fs[lo] + simpson(g, ts[lo], x);
   }
   // 逆関数：f(y) = x となる y を探す（0 に近い解を選ぶ）
   function evInv(e, x) {
@@ -342,6 +369,7 @@
       for (let y = 0; y <= 60; y += 0.25) { grid.push(y); if (y) grid.push(-y); }
       grid.sort((p, q) => Math.abs(p) - Math.abs(q) || p - q);
       for (const y of grid) {
+        checkTime();
         const y2 = y + (y >= 0 ? 0.25 : -0.25);
         let lo = Math.min(y, y2), hi = Math.max(y, y2), glo = g(lo), ghi = g(hi);
         if (!isFinite(glo) || !isFinite(ghi)) continue;
@@ -993,7 +1021,7 @@
   }
   function tryMove(S, seat, m) {
     const C = JSON.parse(JSON.stringify(S));
-    try { const msgs = execMove(C, seat, m); return { ok: true, S: C, msgs }; }
+    try { const msgs = withDeadline(1200, () => execMove(C, seat, m)); return { ok: true, S: C, msgs }; }
     catch (e) { if (e instanceof MathErr) return { ok: false, err: e.message }; throw e; }
   }
   // 一手戻る（common.js）：手を進める前後の状態を記録する
