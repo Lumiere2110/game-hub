@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 function fakeElement() {
   return {
-    style: {}, textContent: '', innerHTML: '', className: '',
+    style: {}, dataset: {}, nextElementSibling: { style: {} }, textContent: '', innerHTML: '', className: '',
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     appendChild() {}, remove() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => []
   };
@@ -23,7 +23,7 @@ export function loadOld(name) {
     document: { getElementById: fakeElement, createElement: fakeElement },
     addEventListener() {}, requestAnimationFrame() {},
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); },
-    HubUndo: { setup() {}, push() {}, reset() {} }, HubParty: { register() {} }, HubKit: {}
+    HubUndo: { setup() {}, push() {}, reset() {}, before() {}, after() {} }, HubParty: { register() {} }, HubKit: { onRules() {} }
   };
   context.window = context;
   vm.runInNewContext(code, context);

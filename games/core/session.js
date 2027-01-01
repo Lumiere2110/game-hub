@@ -11,23 +11,26 @@
 
 // ---------- ゲームを計算する側（CPU戦・同じ画面・オンラインのホスト） ----------
 //   players     … 席ごとの担当。'me'＝この端末の人、'cpu'＝CPU、'guest'＝通信相手
-//                 例：{ 1: 'me', 2: 'cpu' }。同じ画面で遊ぶなら両方 'me'
-//   chooseAction… CPU の手を選ぶ関数（cpu.js）。時間がかかるなら Promise を返してもよい
+//                 例：{ 1: 'me', 2: 'cpu' }。同じ画面で遊ぶなら両方 'me'。通信相手は何人いてもよい
+//   newGame     … 最初の状態を作る関数。前の対戦の状態が渡されるので、得点などを引き継げる
+//   chooseAction… CPU の手を選ぶ関数（cpu.js）。時間がかかるなら Promise を返してもよい。
+//                 続けて行う操作は配列で返す。することがなければ null
 //   cpuDelay    … CPU が打つまでの待ち時間（ミリ秒）
 //   pauseAfter  … 出来事を見せるのに必要な時間を返す関数。CPU はその分だけ待ってから打つ
-//   sendToGuest … 通信相手へ送る関数（オンラインのときだけ）
+//   sendToGuest … 通信相手へ送る関数（オンラインのときだけ）。2つ目の引数は相手の席
 //   undo        … 一手戻るの記録係（common.js の HubUndo）。before と after を呼ぶ
 export function createSession({
-  rules, players, onUpdate,
+  rules, players: firstPlayers, onUpdate, newGame = () => rules.setup(),
   chooseAction = null, cpuDelay = 0, pauseAfter = () => 0,
   sendToGuest = null, undo = null
 }) {
   let state = null;
   let cpuTimer = null;
   let cpuJob = 0;               // CPU に考えてもらった回数。古い答えが後から届いても使わないための番号
+  const players = { ...firstPlayers };
   const seats = Object.keys(players).map(key => /^\d+$/.test(key) ? Number(key) : key);   // 席は 1・2 か 's'・'g' など
   const mySeats = seats.filter(s => players[s] === 'me');
-  const guestSeat = seats.find(s => players[s] === 'guest');
+  const guestSeats = () => seats.filter(s => players[s] === 'guest');
 
   // その席に見せる内容をまとめる
   function updateFor(seat, events) {
@@ -38,14 +41,14 @@ export function createSession({
       result: rules.result(state)
     };
   }
-  function sendGuest(events) {
-    if (sendToGuest) sendToGuest({ type: 'update', ...updateFor(guestSeat, events) });
+  function sendGuest(seat, events) {
+    if (sendToGuest) sendToGuest({ type: 'update', ...updateFor(seat, events) }, seat);
   }
 
   // 状態が変わったら、相手とこの画面に知らせて、CPU の番なら手を予約する
   function publish(events) {
     cancelCpu();
-    sendGuest(events);
+    for (const seat of guestSeats()) sendGuest(seat, events);
     // 同じ画面で2人が遊ぶときは、手番の人から見た内容を出す
     const seat = mySeats.includes(state.turn) ? state.turn : mySeats[0];
     const wait = pauseAfter(events) + cpuDelay;
@@ -57,9 +60,11 @@ export function createSession({
   function playCpu() {
     const seat = state.turn, job = cpuJob;
     const answer = chooseAction(rules.viewFor(state, seat));
-    if (answer && answer.then) answer.then(action => { if (job === cpuJob) commit(seat, action); });
-    else commit(seat, answer);
+    if (answer && answer.then) answer.then(action => { if (job === cpuJob) commitAll(seat, action); });
+    else commitAll(seat, answer);
   }
+
+  function commitAll(seat, actions) { for (const action of [].concat(actions ?? [])) commit(seat, action); }
 
   // 操作を1つ進める。できない操作なら何も変えずに false を返す
   function commit(seat, action) {
@@ -74,18 +79,22 @@ export function createSession({
 
   return {
     // 新しい対戦を始める
-    start() { state = rules.setup(); publish([]); },
-    // この端末の人が操作したとき
-    act(action) { return players[state.turn] === 'me' && commit(state.turn, action); },
+    start() { state = newGame(state); publish([]); },
+    // この端末の人が操作したとき。手番かどうかはルールが確かめる
+    // （同じ画面で2人が遊ぶときは、手番の人の操作として扱う）
+    act(action) { return commit(mySeats.length > 1 ? state.turn : mySeats[0], action); },
     // 通信相手から操作が届いたとき。席は届いた内容ではなく接続で決めるので、他人の番には打てない
-    receive(action) {
-      const ok = commit(guestSeat, action);
-      if (!ok) sendGuest([]);         // 断ったときは今の状態を送り直して、相手の画面を合わせる
+    receive(action, seat = guestSeats()[0]) {
+      if (players[seat] !== 'guest') return false;
+      const ok = commit(seat, action);
+      if (!ok) sendGuest(seat, []);         // 断ったときは今の状態を送り直して、相手の画面を合わせる
       return ok;
     },
     getState() { return state; },
     // 一手戻るで、前の状態に戻す
     restore(oldState) { state = oldState; publish([]); },
+    // 通信が切れた席を CPU に任せる。change は、そのときに状態を変える関数（なければそのまま）
+    replaceWithCpu(seat, change = s => s) { players[seat] = 'cpu'; state = change(state); publish([]); },
     // 終わりにする（予約した CPU の手も取り消す）
     stop() { cancelCpu(); }
   };

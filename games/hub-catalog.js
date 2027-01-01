@@ -60,9 +60,9 @@
       partyPolicy: id === 'breakout' ? 'independent' : 'legacy-room', onlineCpu: onlineCpu.has(id),
       ...(id === 'othello' ? { roomName: 'othello3', publicSnapshot: othelloPublicSnapshot } : {}),
       ...(boardGames.has(id) ? { roomName: id + '2', publicSnapshot: BoardPublic[id] } : {}),
-      ...(id === 'uno' ? { roomName: 'uno2', publicSnapshot: UnoPublic.validate } : {}),
+      ...(id === 'uno' ? { roomName: 'uno3', publicSnapshot: UnoPublic.validate } : {}),
       ...(id === 'daifugo' || id === 'sevens' ?
-        { roomName: id + '2', publicSnapshot: ClassicCardPublic[id].validate } : {}) };
+        { roomName: id + '3', publicSnapshot: ClassicCardPublic[id].validate } : {}) };
   }));
 })();
 

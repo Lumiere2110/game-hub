@@ -1,54 +1,8 @@
-// 通信（games/core/net.js）のテスト。本物の PeerJS の代わりに、同じ動きをする小さな偽物を使う。
+// 通信（games/core/net.js）のテスト。本物の PeerJS の代わりに、小さな偽物（fake-peer.js）を使う。
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fake, settle } from './fake-peer.js';
 import { createNet } from '../games/core/net.js';
-
-const rooms = new Map();        // 部屋の名前 → 部屋を作った Peer
-let takenCount = 0;             // この回数だけ「その名前は使用中」と答える
-const later = fn => setTimeout(fn, 0);
-const settle = () => new Promise(done => setTimeout(done, 400));
-
-class Emitter {
-  constructor() { this.list = []; }
-  on(name, fn) { this.list.push([name, fn]); }
-  emit(name, data) { for (const [n, fn] of this.list) if (n === name) fn(data); }
-}
-class FakeConn extends Emitter {
-  open = false;
-  send(data) { const copy = structuredClone(data); later(() => this.other.open && this.other.emit('data', copy)); }
-  close() {
-    if (!this.open) return;
-    this.open = false; this.emit('close');
-    later(() => this.other.close());
-  }
-}
-class FakePeer extends Emitter {
-  constructor(id) {
-    super();
-    this.conns = [];
-    later(() => {
-      if (id && (takenCount > 0 || rooms.has(id))) { takenCount--; this.emit('error', { type: 'unavailable-id' }); return; }
-      if (id) { rooms.set(id, this); this.id = id; }
-      this.emit('open', id);
-    });
-  }
-  connect(id) {
-    const mine = new FakeConn(), theirs = new FakeConn();
-    mine.other = theirs; theirs.other = mine;
-    this.conns.push(mine);
-    later(() => {
-      const room = rooms.get(id);
-      if (!room) { this.emit('error', { type: 'peer-unavailable' }); return; }
-      room.conns.push(theirs);
-      room.emit('connection', theirs);
-      mine.open = theirs.open = true;
-      theirs.emit('open'); mine.emit('open');
-    });
-    return mine;
-  }
-  destroy() { if (rooms.get(this.id) === this) rooms.delete(this.id); this.conns.forEach(c => c.close()); }
-}
-globalThis.window = { Peer: FakePeer };
 
 // 呼ばれたことを順に書き留める handlers
 function recorder() {
@@ -106,12 +60,12 @@ test('部屋がない・名前の違うゲームどうしは、つながらず�
 
 test('コードが使用中なら作り直し、ずっとだめなら知らせる', async () => {
   const a = createNet('game');
-  takenCount = 5;
+  fake.taken = 5;
   assert.deepEqual((await hostRoom(a)).names(), ['onRoom']);
   a.close();
-  takenCount = 1000;
+  fake.taken = 1000;
   assert.deepEqual((await hostRoom(a)).log, [['onError', 'room']]);
-  takenCount = 0;
+  fake.taken = 0;
   a.close();
 });
 
