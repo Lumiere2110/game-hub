@@ -1,4 +1,5 @@
-// 盤のまわりの表示：点数・名前・手番の枠・「パスしました」。2D でも 3D でも同じものを使う。
+// 盤のまわりの表示：点数と「パスしました」。2D でも 3D でも同じものを使う。
+// 名前と手番の枠は、盤ゲーム共通の core/duel.js が出す。
 import { BLACK, WHITE, countDiscs } from './rules.js';
 
 const PASS_BANNER_MS = 2000;    // 「パスしました」を出しておく時間
@@ -6,8 +7,6 @@ const PASS_BANNER_MS = 2000;    // 「パスしました」を出しておく時
 export function createHud() {
   const $ = id => document.getElementById(id);
   const passBanner = $('pass-banner');
-  const card = { [BLACK]: $('card-black'), [WHITE]: $('card-white') };
-  const name = { [BLACK]: $('name-black'), [WHITE]: $('name-white') };
   const score = { [BLACK]: $('score-black'), [WHITE]: $('score-white') };
   let bannerTimer = null;
 
@@ -20,16 +19,10 @@ export function createHud() {
   }
 
   return {
-    // names … 席ごとの名前 { 1: '黒(あなた)', 2: '白(CPU)' }
-    // playing … 対戦中なら true（手番の人の枠を光らせる）
-    show({ view, events, names, playing }) {
+    show({ view, events }) {
       const { black, white } = countDiscs(view.board);
       score[BLACK].textContent = black;
       score[WHITE].textContent = white;
-      for (const seat of [BLACK, WHITE]) {
-        name[seat].textContent = names[seat];
-        card[seat].classList.toggle('active', playing && view.turn === seat);
-      }
       const pass = events.find(e => e.type === 'pass');
       if (pass) showPass(pass.seat);
     },

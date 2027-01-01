@@ -1,6 +1,6 @@
 // 囲碁の CPU。置ける場所に1つずつ点を付け、一番高いところに置く（先読みはしない）。
 // 画面やタイマーは使わない。点の付け方は、分離する前のコードと同じ。
-import { SIZE, EMPTY, NEI, idx, inB, opponent, groupAt, legalMoves } from './rules.js';
+import { EMPTY, NEI, idx, inB, opponent, groupAt, legalMoves } from './rules.js';
 
 const AI_PASS_THRESHOLD = 8;    // 相手がパスした後、一番よい手でもこの点より低ければパスする
 

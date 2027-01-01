@@ -61,8 +61,6 @@
   #hk-flash.go { animation: hk-flash 0.5s ease-out; }
   .hk-confetti { position: fixed; top: -12px; width: 9px; height: 14px; border-radius: 2px; pointer-events: none; z-index: 960;
     animation: hk-fall linear forwards; }
-  .hk-float { position: fixed; pointer-events: none; z-index: 960; font-weight: 800; font-size: 20px; color: #ffe066;
-    text-shadow: 0 2px 8px rgba(0,0,0,0.7); animation: hk-floatup 1s ease-out forwards; }
   @keyframes hk-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
   @keyframes hk-bump { 0% { transform: scale(1); } 40% { transform: scale(1.35); color: #ffe066; } 100% { transform: scale(1); } }
   @keyframes hk-down { 0% { transform: none; } 30% { transform: scale(1.3); color: #ff6b81; } 100% { transform: none; } }
@@ -70,7 +68,6 @@
   @keyframes hk-flash { 0% { opacity: 0.45; } 100% { opacity: 0; } }
   @keyframes hk-win { 0% { transform: scale(0.3); opacity: 0; } 50% { transform: scale(1.25); opacity: 1; } 70% { transform: scale(0.95); } 100% { transform: scale(1); text-shadow: 0 0 24px rgba(255,224,102,0.9); } }
   @keyframes hk-fall { to { transform: translate(var(--dx), 110vh) rotate(var(--rot)); } }
-  @keyframes hk-floatup { 0% { opacity: 0; transform: translate(-50%, 0) scale(0.7); } 20% { opacity: 1; transform: translate(-50%, -10px) scale(1.1); } 100% { opacity: 0; transform: translate(-50%, -60px) scale(1); } }
   @media (prefers-reduced-motion: reduce) { #overlay.hk-in, #overlay.hk-in *, .hk-bump, .hk-down, .hk-shake, .hk-confetti { animation: none !important; } }
   /* ---- 一手戻る：確認ダイアログとお知らせ ---- */
   #hk-dialog { position: fixed; inset: 0; z-index: 1100; display: none; align-items: center; justify-content: center; background: rgba(5,7,15,0.7); padding: 16px; }
@@ -202,19 +199,6 @@
         document.body.appendChild(c);
         setTimeout(() => c.remove(), 4000);
       }
-    },
-    // 画面上の要素の上に「+10」などの文字を浮かべる
-    floatText(el, text, color) {
-      if (!el || reduced()) return;
-      const r = el.getBoundingClientRect();
-      const t = document.createElement('div');
-      t.className = 'hk-float';
-      t.textContent = text;
-      if (color) t.style.color = color;
-      t.style.left = (r.left + r.width / 2) + 'px';
-      t.style.top = (r.top + 4) + 'px';
-      document.body.appendChild(t);
-      setTimeout(() => t.remove(), 1100);
     }
   };
 

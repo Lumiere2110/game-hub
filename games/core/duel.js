@@ -1,25 +1,30 @@
 // 2人対戦の組み立て役。メニューを出し、選ばれたモードに合わせて 進行役・ルール・CPU・通信・盤 をつなぐ。
-// 五目並べ・囲碁・チェス・将棋・軍議で同じものを使う。ゲームごとの違いは createDuel に渡す設定だけ。
-//   進行役 … session.js   通信 … net.js と resumable-link.js（切れたときのつなぎ直し）
+// オセロ・五目並べ・囲碁・チェス・将棋・軍議で同じものを使う。ゲームごとの違いは createDuel に渡す設定だけ。
+//   進行役 … session.js   通信 … net.js と resumable-link.js（切れたときのつなぎ直し）   お知らせ … overlay.js
 //
 // 設定の中身：
 //   id, title    … ゲームの名前（ファイル名と同じ英字）と、画面に出す名前
 //   rules        … ルール（rules.js）
 //   chooseAction … CPU の手を選ぶ関数。時間がかかるなら Promise を返してもよい
 //   cpuDelay     … CPU が指すまでの時間（ミリ秒）
+//   pauseAfter   … 出来事（オセロのパスなど）を見せておく時間を返す関数。その間は操作できない。なければ待たない
 //   seats        … 2つの席 { id, name, key, choice, note }。1つ目が先手で、オンラインではホスト
 //                  key は HTML の id に付く文字（name-○○ と card-○○）、choice はメニューの文、note は席の呼び方
 //   colorText    … CPU戦で席を選ぶときの文
 //   describe     … 結果の説明を作る関数。{ text, drawTitle } を返す
-//   createView   … 盤を作る関数。{ show(内容) } を返す
+//   createView   … 盤を作る関数。{ show(内容), stop() } を返す。stop は出ている知らせを消す関数で、なくてもよい
 //                  show に渡す内容：{ view, events, actions, result, playing }
 import { createSession, createGuestSession } from './session.js';
 import { createNet } from './net.js';
 import { createResumableLink } from './resumable-link.js';
+import { createOverlay, codeHtml, listenCopy } from './overlay.js';
 
-export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, colorText, describe, createView }) {
+export function createDuel({
+  id, title, rules, chooseAction, cpuDelay, pauseAfter = () => 0, seats, colorText, describe, createView
+}) {
   const $ = name => document.getElementById(name);
-  const overlay = $('overlay');
+  const overlay = createOverlay();
+  const showOverlay = overlay.show, hideOverlay = overlay.hide;
   const [first, second] = seats;
   const seatOf = seat => seats.find(s => s.id === seat);
 
@@ -29,6 +34,7 @@ export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, co
   let latest = null;            // 進行役から最後に届いた内容
   let playing = false;          // 対戦中か（結果画面やメニューでは false）
   let gameNumber = 0;           // 何回目の対戦か（一手戻るの記録を対戦ごとに分ける）
+  let pauseTimer = null;        // 出来事を見せ終わるのを待つタイマー
 
   const view = createView({
     onAction: action => { if (playing && session) session.act(action); },
@@ -49,28 +55,26 @@ export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, co
     return '';
   }
 
-  function showOverlay(heading, text, buttons, extraHtml) {
-    $('overlay-title').textContent = heading;
-    $('overlay-text').textContent = text;
-    $('overlay-extra').innerHTML = extraHtml || '';
-    $('overlay-buttons').innerHTML = '';
-    for (const b of buttons) {
-      const btn = document.createElement('button');
-      btn.className = 'choice' + (b.primary ? '' : ' secondary');
-      btn.textContent = b.label;
-      btn.addEventListener('click', b.onClick);
-      $('overlay-buttons').appendChild(btn);
-    }
-    overlay.classList.add('show');
+  // 見せている途中の出来事を打ち切る
+  function stopPause() {
+    clearTimeout(pauseTimer);
+    if (view.stop) view.stop();
   }
-  function hideOverlay() { overlay.classList.remove('show'); }
 
   // ---------- 対戦 ----------
   // 進行役から「変わったよ」と知らせが来たとき
   function onUpdate(update) {
     latest = update;
+    clearTimeout(pauseTimer);
     playing = !update.result;
-    showBoard(update);
+    const pause = pauseAfter(update.events);
+    if (pause) {
+      // 出来事を見せている間は操作できないようにし、終わったら操作できる場所を出す
+      showBoard({ ...update, actions: [] });
+      pauseTimer = setTimeout(() => showBoard({ ...update, events: [] }), pause);
+    } else {
+      showBoard(update);
+    }
     if (update.result) showResult(update.result); else hideOverlay();
   }
 
@@ -82,7 +86,7 @@ export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, co
     HubUndo.reset();
     const other = seat === first.id ? second.id : first.id;
     session = createSession({
-      rules, chooseAction, cpuDelay, undo: HubUndo,
+      rules, chooseAction, cpuDelay, pauseAfter, undo: HubUndo,
       players: { [seat]: 'me', [other]: { local: 'me', cpu: 'cpu', online: 'guest' }[mode] },
       sendToGuest: mode === 'online' ? sendSnapshot : null,
       onUpdate(update) {
@@ -93,6 +97,7 @@ export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, co
     session.start();
   }
   function stopGame() {
+    stopPause();
     if (session) session.stop();
     session = null;
     playing = false;
@@ -194,6 +199,7 @@ export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, co
     }
     if (status === 'reconnecting') {
       playing = false;
+      stopPause();
       showOverlay('再接続中…', '対戦を一時停止しています。相手との接続を待っています。', [
         { label: '対戦を終了', onClick: showModeSelect }
       ]);
@@ -225,17 +231,9 @@ export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, co
       'このコードを相手に伝えてください',
       `相手が「部屋に入る」からコードを入力すると自動で対戦が始まります（あなたは${first.note}です）`,
       [{ label: 'キャンセル', onClick: showModeSelect }],
-      `<div id="room-code">${code}</div>
-       <button id="copy-code-btn" class="choice secondary">コードをコピー</button>
-       <div id="conn-status">相手の参加を待っています…</div>`
+      codeHtml(code) + '<div id="conn-status">相手の参加を待っています…</div>'
     );
-    const copyBtn = $('copy-code-btn');
-    copyBtn.addEventListener('click', () => {
-      navigator.clipboard.writeText(code).then(() => {
-        copyBtn.textContent = 'コピーしました！';
-        setTimeout(() => { copyBtn.textContent = 'コードをコピー'; }, 1500);
-      });
-    });
+    listenCopy(code);
   }
   // ホストに届いたもの
   function onGuestMessage(data) {
@@ -321,7 +319,7 @@ export function createDuel({ id, title, rules, chooseAction, cpuDelay, seats, co
     set: state => session.restore(state),
     refresh: () => {},                       // restore が画面の更新と送信までする
     tag: () => gameNumber,
-    active: () => playing && mode !== 'spectate' && !overlay.classList.contains('show'),
+    active: () => playing && mode !== 'spectate' && !overlay.isOpen(),
     mode: () => mode === 'online' ? 'online' : 'local',
     isHost, myId: () => mySeat,
     people: () => seats.map(seat => {

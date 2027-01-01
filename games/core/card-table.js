@@ -19,6 +19,7 @@
 import { createSession, createGuestSession } from './session.js';
 import { createRoom } from './room.js';
 import { esc } from './html.js';
+import { createOverlay } from './overlay.js';
 
 const MAX_PLAYERS = 6;
 const NAME_LENGTH = 8;
@@ -29,7 +30,8 @@ export function createCardTable({
   setupOptions = () => ({}), menuExtra = () => ({ buttons: [], html: '' })
 }) {
   const $ = name => document.getElementById(name);
-  const overlay = $('overlay');
+  const overlay = createOverlay();
+  const showOverlay = overlay.show, hideOverlay = overlay.hide;
 
   let mode = null;              // 'cpu' | 'online' | 'spectate'（観戦）
   let isHost = false;
@@ -50,23 +52,6 @@ export function createCardTable({
   const view = createView({ onAction: action => { if (session) session.act(action); } });
 
   // ---------- 画面 ----------
-  function showOverlay(heading, text, buttons, extraHtml) {
-    $('overlay-title').textContent = heading;
-    $('overlay-text').textContent = text;
-    $('overlay-text').style.display = text ? '' : 'none';
-    $('overlay-extra').innerHTML = extraHtml || '';
-    $('overlay-buttons').innerHTML = '';
-    for (const b of buttons) {
-      const btn = document.createElement('button');
-      btn.className = 'choice' + (b.primary ? '' : ' secondary');
-      btn.textContent = b.label;
-      btn.addEventListener('click', b.onClick);
-      $('overlay-buttons').appendChild(btn);
-    }
-    overlay.classList.add('show');
-  }
-  function hideOverlay() { overlay.classList.remove('show'); }
-
   // 進行役から「変わったよ」と知らせが来たとき
   function onUpdate(update) {
     latest = update;
