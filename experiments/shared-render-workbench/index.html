@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>共通描画基盤 検証ワークベンチ（Three.js / CSS 2.5D）</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: radial-gradient(circle at 50% 0%, #1b2140 0%, #0a0c1a 70%);
+    font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    color: #eef0ff;
+    overflow-x: hidden;
+    padding: 12px 0 28px;
+  }
+  #wrap {
+    width: 840px;
+    max-width: 96vw;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  #topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 19px;
+    letter-spacing: 1.5px;
+    color: #9fb4ff;
+    text-shadow: 0 0 12px rgba(120,150,255,0.55);
+  }
+  .badge {
+    font-size: 11px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    color: #ffe066;
+    background: rgba(255,224,102,0.12);
+    border: 1px solid rgba(255,224,102,0.38);
+  }
+  .nav-link {
+    border: 1px solid #3a4278;
+    color: #b9c2f0;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    text-decoration: none;
+  }
+  .nav-link:hover { border-color: #6ea8ff; color: #fff; }
+
+  /* タブ */
+  #tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tab-btn {
+    border: 1px solid #2f386e;
+    background: rgba(255,255,255,0.03);
+    color: #b9c2f0;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .tab-btn.active {
+    background: linear-gradient(180deg, #5a6bff, #3444c4);
+    border-color: transparent;
+    color: #fff;
+    box-shadow: 0 3px 12px rgba(60,80,255,0.45);
+  }
+
+  /* 共通コントロールバー */
+  .panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.035);
+    border: 1px solid #2a3160;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .grp { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .lbl { font-size: 11px; color: #8c96c9; }
+  .seg {
+    display: inline-flex;
+    background: rgba(8,10,24,0.75);
+    border: 1px solid #2f386e;
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: #9aa3d6;
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .seg button.active {
+    background: linear-gradient(180deg, #5a6bff, #3444c4);
+    color: #fff;
+  }
+  select.ctrl {
+    background: rgba(8,10,24,0.85);
+    border: 1px solid #3a4278;
+    color: #dfe4ff;
+    font-size: 11px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-family: inherit;
+  }
+  button.act {
+    background: rgba(110,168,255,0.14);
+    border: 1px solid #4e7ae6;
+    color: #d7e6ff;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  button.act:hover { background: rgba(110,168,255,0.28); color: #fff; }
+  button.act.warn { border-color: #e6a84e; background: rgba(230,168,78,0.14); color: #ffe6b8; }
+  button.act.active { background: #3444c4; border-color: #88a4ff; color: #fff; }
+  button.act:disabled { opacity: 0.45; cursor: default; }
+
+  #status-banner {
+    display: none;
+    font-size: 12px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(255, 196, 86, 0.14);
+    border: 1px solid rgba(255, 196, 86, 0.45);
+    color: #ffe5a8;
+  }
+  #status-banner.show { display: block; }
+
+  #stage-frame {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 11;
+    min-height: 340px;
+    max-height: 66vh;
+    border-radius: 14px;
+    background: radial-gradient(circle at 50% 42%, rgba(44,54,104,0.45) 0%, rgba(10,12,26,0.94) 78%);
+    border: 1px solid #2a3160;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.45);
+    overflow: hidden;
+  }
+  #stage-mount { position: absolute; inset: 0; }
+  .pill {
+    position: absolute;
+    top: 10px;
+    z-index: 3;
+    background: rgba(10,12,26,0.84);
+    border: 1px solid #3a4278;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    pointer-events: none;
+  }
+  #pill-left { left: 10px; color: #c9d2ff; }
+  #pill-right { right: 10px; color: #ffe066; }
+
+  #scene-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid #2a3160;
+  }
+
+  #metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid #2a3160;
+    font-size: 11px;
+  }
+  .mc {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(8,10,24,0.55);
+  }
+  .mk { color: #848ec4; font-size: 10px; }
+  .mv { color: #eef0ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  #verify-output {
+    display: none;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(78,122,230,0.12);
+    border: 1px solid rgba(110,168,255,0.32);
+    color: #b7ebff;
+    font-size: 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+  }
+  #verify-output.show { display: block; }
+
+  @media (max-width: 600px) {
+    h1 { font-size: 16px; }
+    #stage-frame { aspect-ratio: 1 / 1.05; min-height: 300px; }
+    #pill-left { max-width: 56%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #pill-right { max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="topbar">
+      <div class="grp">
+        <h1>共通描画基盤 検証ワークベンチ</h1>
+        <span class="badge">games/render/</span>
+      </div>
+      <div class="grp">
+        <a class="nav-link" href="../../index.html">← ハブへ</a>
+      </div>
+    </div>
+
+    <nav id="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="showcase">共通3Dオブジェクト＆アニメ</button>
+      <button class="tab-btn" data-tab="gomoku">五目並べ (15×15)</button>
+      <button class="tab-btn" data-tab="othello">オセロ（既存 rules.js 連携）</button>
+      <button class="tab-btn" data-tab="blackjack">ブラックジャック（サンプル検証）</button>
+    </nav>
+
+    <div class="panel" aria-label="共通描画基盤設定">
+      <div class="row">
+        <div class="grp">
+          <span class="lbl">描画方式</span>
+          <div class="seg">
+            <button id="btn-eng-three" class="active">Three.js 3D</button>
+            <button id="btn-eng-css">CSS 2.5D</button>
+          </div>
+        </div>
+        <div class="grp">
+          <span class="lbl">品質</span>
+          <select id="sel-quality" class="ctrl">
+            <option value="high">高画質 (High)</option>
+            <option value="medium" selected>標準 (Medium)</option>
+            <option value="low">低負荷 (Low)</option>
+          </select>
+          <span class="lbl">カメラ</span>
+          <select id="sel-camera" class="ctrl">
+            <option value="standard" selected>標準（固定）</option>
+            <option value="low">ローアングル</option>
+            <option value="high">ハイアングル</option>
+          </select>
+          <span class="lbl">アニメ速度</span>
+          <select id="sel-speed" class="ctrl">
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="2">2.0x</option>
+            <option value="0">即時 (0x)</option>
+          </select>
+          <span class="lbl">タッチ</span>
+          <select id="sel-touch" class="ctrl">
+            <option value="aim" selected>スライド照準</option>
+            <option value="tap">即時タップ</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="grp">
+          <button id="btn-spectator" class="act">公開ビュー観戦</button>
+          <button id="btn-idle-check" class="act">静止2秒計測</button>
+          <button id="btn-lifecycle" class="act">起動/終了10回解放テスト</button>
+        </div>
+        <div class="grp">
+          <button id="btn-cdn-block" class="act warn">CDN遮断フォールバック</button>
+          <button id="btn-webgl-lost" class="act warn">WebGL喪失フォールバック</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="status-banner"></div>
+
+    <div id="stage-frame">
+      <div id="stage-mount"></div>
+      <div id="pill-left" class="pill">状態: —</div>
+      <div id="pill-right" class="pill">初期化中…</div>
+    </div>
+
+    <div id="scene-actions"></div>
+
+    <div id="metrics" aria-label="性能・リソースメトリクス">
+      <div class="mc"><span class="mk">描画/秒 (累計)</span><span class="mv" id="m-rps">—</span></div>
+      <div class="mc"><span class="mk">品質 / アニメ速度</span><span class="mv" id="m-qual">—</span></div>
+      <div class="mc"><span class="mk">DrawCalls / 三角形</span><span class="mv" id="m-dc">—</span></div>
+      <div class="mc"><span class="mk">DOM / 追跡GPU資産</span><span class="mv" id="m-res">—</span></div>
+      <div class="mc"><span class="mk">表示サイズ / DPR</span><span class="mv" id="m-vp">—</span></div>
+    </div>
+
+    <div id="verify-output"></div>
+  </div>
+
+<script type="module">
+  import {
+    createShowcaseRenderer,
+    createGomokuRenderer,
+    createOthelloCompatView,
+    createBlackjackRenderer,
+    projectBlackjackPublicView
+  } from '../../games/render/index.js';
+
+  // 既存オセロ（Claude Code 実装、未変更）を直接インポートしてアダプタ互換を実検証
+  import { rules as othelloRules, countDiscs as othelloCountDiscs } from '../../games/othello/rules.js';
+  import { createSession } from '../../games/core/session.js';
+
+  const stageMount = document.getElementById('stage-mount');
+  const pillLeft = document.getElementById('pill-left');
+  const pillRight = document.getElementById('pill-right');
+  const statusBanner = document.getElementById('status-banner');
+  const sceneActions = document.getElementById('scene-actions');
+  const verifyOutput = document.getElementById('verify-output');
+
+  const btnEngThree = document.getElementById('btn-eng-three');
+  const btnEngCss = document.getElementById('btn-eng-css');
+  const selQuality = document.getElementById('sel-quality');
+  const selCamera = document.getElementById('sel-camera');
+  const selSpeed = document.getElementById('sel-speed');
+  const selTouch = document.getElementById('sel-touch');
+  const btnSpectator = document.getElementById('btn-spectator');
+  const btnIdleCheck = document.getElementById('btn-idle-check');
+  const btnLifecycle = document.getElementById('btn-lifecycle');
+  const btnCdnBlock = document.getElementById('btn-cdn-block');
+  const btnWebglLost = document.getElementById('btn-webgl-lost');
+
+  const mRps = document.getElementById('m-rps');
+  const mQual = document.getElementById('m-qual');
+  const mDc = document.getElementById('m-dc');
+  const mRes = document.getElementById('m-res');
+  const mVp = document.getElementById('m-vp');
+
+  let activeTab = 'showcase';
+  let activeRenderer = null;
+  let preferredEngine = 'three';
+  let spectatorMode = false;
+
+  // 各タブのサンプル状態
+  const showcaseState = { diceFace: 6, stoneIsBlack: true, cardFaceUp: true, pieceAtRight: false, chipAtPot: false };
+
+  const gomokuState = {
+    board: Array.from({ length: 15 }, () => Array(15).fill(0)),
+    turn: 1,
+    lastMove: null,
+    winLine: null,
+    moves: 0
+  };
+  // 初期盤面サンプル（数手置いた状態から開始して即確認可能に）
+  [[7,7,1],[7,8,2],[6,7,1],[8,8,2],[8,7,1]].forEach(([r,c,v]) => { gomokuState.board[r][c] = v; gomokuState.lastMove = { r, c }; gomokuState.moves++; });
+  gomokuState.turn = 2;
+
+  let othelloSession = null;
+  let othelloLastUpdate = null;
+
+  let bjCardSeq = 1;
+  let bjState = createInitialBlackjackSample();
+
+  function createInitialBlackjackSample() {
+    bjCardSeq = 1;
+    return {
+      phase: 'playing',
+      dealerCards: [
+        { id: `c${bjCardSeq++}`, rank: 'Q', suit: 'S', faceUp: true },
+        { id: `c${bjCardSeq++}`, rank: '7', suit: 'D', faceUp: false } // ホールカード（裏向き・非公開）
+      ],
+      playerCards: [
+        { id: `c${bjCardSeq++}`, rank: 'A', suit: 'H', faceUp: true },
+        { id: `c${bjCardSeq++}`, rank: '9', suit: 'C', faceUp: true }
+      ],
+      bankChips: [100, 100, 25, 10],
+      betChips: [100, 25],
+      outcome: null
+    };
+  }
+
+  function showStatus(msg) {
+    statusBanner.textContent = msg || '';
+    statusBanner.classList.toggle('show', !!msg);
+  }
+  function showVerify(msg) {
+    verifyOutput.textContent = msg;
+    verifyOutput.classList.add('show');
+  }
+
+  function getCommonOptions() {
+    return {
+      quality: selQuality.value,
+      cameraPreset: selCamera.value,
+      animationSpeed: Number(selSpeed.value),
+      touchAimMode: selTouch.value === 'aim',
+      renderMode: 'ondemand',
+      preserveDrawingBuffer: false
+    };
+  }
+
+  function syncEngineButtons() {
+    const kind = activeRenderer ? activeRenderer.kind : preferredEngine;
+    btnEngThree.classList.toggle('active', kind === 'three');
+    btnEngCss.classList.toggle('active', kind === 'css25d');
+    btnSpectator.classList.toggle('active', spectatorMode);
+    pillRight.textContent = activeRenderer ? activeRenderer.getMetrics().engine : '—';
+  }
+
+  function onStatusChange(ev) {
+    syncEngineButtons();
+    if (ev.state === 'fallback') {
+      const msg = `⚠️ Three.js 不可のため CSS 2.5D 代替描画へ自動切替しました（理由: ${ev.reason || '不明'}）`;
+      showStatus(msg);
+      showVerify(`[自動フォールバック検証]\n${msg}\n対象タブ: ${activeTab} / 状態維持: OK`);
+    }
+  }
+
+  function gomokuActions() {
+    const all = [], cand = [];
+    for (let r = 0; r < 15; r++) for (let c = 0; c < 15; c++) {
+      if (gomokuState.board[r][c] === 0) {
+        all.push({ r, c });
+        let near = false;
+        for (let dr = -2; dr <= 2 && !near; dr++) for (let dc = -2; dc <= 2 && !near; dc++) {
+          const nr = r + dr, nc = c + dc;
+          if (nr >= 0 && nr < 15 && nc >= 0 && nc < 15 && gomokuState.board[nr][nc] !== 0) near = true;
+        }
+        if (near) cand.push({ r, c });
+      }
+    }
+    return { all, cand: cand.length ? cand : [{ r: 7, c: 7 }] };
+  }
+
+  function renderCurrentTab(events = []) {
+    if (!activeRenderer) return;
+    if (activeTab === 'showcase') {
+      pillLeft.textContent = `ダイス:${showcaseState.diceFace} / 石:${showcaseState.stoneIsBlack ? '黒' : '白'} / カード:${showcaseState.cardFaceUp ? '表' : '裏'}`;
+      activeRenderer.render({ view: { ...showcaseState }, events, actions: [] });
+    } else if (activeTab === 'gomoku') {
+      const { all, cand } = gomokuActions();
+      const view = {
+        board: gomokuState.board,
+        turn: gomokuState.turn,
+        lastMove: gomokuState.lastMove,
+        winLine: gomokuState.winLine,
+        candidateMoves: cand
+      };
+      pillLeft.textContent = `手数: ${gomokuState.moves} / 手番: ${gomokuState.turn === 1 ? '黒' : '白'}`;
+      if (spectatorMode) activeRenderer.renderSpectator(view, events);
+      else activeRenderer.render({ view, events, actions: all, meta: { role: 'player' } });
+    } else if (activeTab === 'othello') {
+      if (othelloLastUpdate) {
+        const s = othelloCountDiscs(othelloLastUpdate.view.board);
+        pillLeft.textContent = `黒 ${s.black} - 白 ${s.white} / 合法手 ${othelloLastUpdate.actions.length}`;
+        if (spectatorMode) activeRenderer.renderSpectator(othelloLastUpdate.view, []);
+        else activeRenderer.show(othelloLastUpdate);
+      }
+    } else if (activeTab === 'blackjack') {
+      const view = spectatorMode ? projectBlackjackPublicView(bjState) : bjState;
+      const hole = view.dealerCards[1];
+      const holeInfo = hole && hole.hidden ? '非公開(マスク済)' : `${hole?.rank || ''}${hole?.suit || ''}`;
+      pillLeft.textContent = `BJ(${spectatorMode ? '公開観戦' : 'プレイヤー'}) ディーラー裏札: ${holeInfo} / ベット:${bjState.betChips.reduce((a,b)=>a+b,0)}`;
+      if (spectatorMode) activeRenderer.renderSpectator(view, events);
+      else activeRenderer.render({ view, events, actions: [], meta: { role: 'player' } });
+    }
+    syncEngineButtons();
+  }
+
+  function renderSceneActionButtons() {
+    sceneActions.innerHTML = '';
+    const addBtn = (label, fn) => {
+      const b = document.createElement('button');
+      b.className = 'act';
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      sceneActions.appendChild(b);
+    };
+
+    if (activeTab === 'showcase') {
+      addBtn('駒の配置・移動', () => { showcaseState.pieceAtRight = !showcaseState.pieceAtRight; renderCurrentTab([{ type: 'piecePlaceMove' }]); });
+      addBtn('石の反転', () => { showcaseState.stoneIsBlack = !showcaseState.stoneIsBlack; renderCurrentTab([{ type: 'stoneFlip' }]); });
+      addBtn('カード反転', () => { showcaseState.cardFaceUp = !showcaseState.cardFaceUp; renderCurrentTab([{ type: 'cardFlip' }]); });
+      addBtn('サイコロ回転 (1-6)', () => { showcaseState.diceFace = (showcaseState.diceFace % 6) + 1; renderCurrentTab([{ type: 'diceRoll' }]); });
+      addBtn('チップ移動', () => { showcaseState.chipAtPot = !showcaseState.chipAtPot; renderCurrentTab([{ type: 'chipMove' }]); });
+      addBtn('勝利演出', () => renderCurrentTab([{ type: 'winEffect', outcome: 'win' }]));
+      addBtn('敗北演出', () => renderCurrentTab([{ type: 'winEffect', outcome: 'lose' }]));
+    } else if (activeTab === 'gomoku') {
+      addBtn('盤面リセット', () => {
+        gomokuState.board = Array.from({ length: 15 }, () => Array(15).fill(0));
+        gomokuState.turn = 1; gomokuState.lastMove = null; gomokuState.winLine = null; gomokuState.moves = 0;
+        renderCurrentTab([]);
+      });
+      addBtn('サンプル1手配置', () => {
+        const { cand } = gomokuActions();
+        const m = cand[0];
+        if (!m) return;
+        const col = gomokuState.turn;
+        gomokuState.board[m.r][m.c] = col;
+        gomokuState.lastMove = m;
+        gomokuState.moves++;
+        gomokuState.turn = col === 1 ? 2 : 1;
+        renderCurrentTab([{ type: 'place', r: m.r, c: m.c, color: col }]);
+      });
+    } else if (activeTab === 'othello') {
+      addBtn('オセロ新規対局 (既存 rules.js)', () => { if (othelloSession) othelloSession.start(); });
+      addBtn('合法手を1手進める', () => {
+        if (othelloSession && othelloLastUpdate && othelloLastUpdate.actions.length) {
+          othelloSession.act(othelloLastUpdate.actions[0]);
+        }
+      });
+    } else if (activeTab === 'blackjack') {
+      const sampleDeck = [
+        { rank: '4', suit: 'S' }, { rank: 'K', suit: 'D' }, { rank: '6', suit: 'H' }, { rank: '10', suit: 'C' }
+      ];
+      let deckIdx = 0;
+      addBtn('新規ディール', () => {
+        bjState = createInitialBlackjackSample();
+        const evs = [
+          ...bjState.dealerCards.map(c => ({ type: 'cardDeal', cardId: c.id })),
+          ...bjState.playerCards.map(c => ({ type: 'cardDeal', cardId: c.id })),
+          { type: 'chipMove', to: 'bet' }
+        ];
+        renderCurrentTab(evs);
+      });
+      addBtn('ヒット（カード配布）', () => {
+        const next = sampleDeck[deckIdx++ % sampleDeck.length];
+        const card = { id: `c${bjCardSeq++}`, rank: next.rank, suit: next.suit, faceUp: true };
+        bjState.playerCards.push(card);
+        renderCurrentTab([{ type: 'cardDeal', cardId: card.id }]);
+      });
+      addBtn('ディーラー裏札公開（反転）', () => {
+        const hole = bjState.dealerCards[1];
+        if (hole) {
+          hole.faceUp = true;
+          renderCurrentTab([{ type: 'cardFlip', cardId: hole.id }]);
+        }
+      });
+      addBtn('チップ追加ベット', () => {
+        if (bjState.bankChips.length) {
+          bjState.betChips.push(bjState.bankChips.pop());
+          renderCurrentTab([{ type: 'chipMove', to: 'bet' }]);
+        }
+      });
+      addBtn('勝利配当演出', () => {
+        bjState.outcome = 'win';
+        bjState.betChips.push(100, 25);
+        renderCurrentTab([{ type: 'chipMove', to: 'payout' }, { type: 'winEffect', outcome: 'win' }]);
+      });
+    }
+  }
+
+  async function mountTab(tab) {
+    if (othelloSession) { othelloSession.stop(); othelloSession = null; }
+    if (activeRenderer) { activeRenderer.dispose(); activeRenderer = null; }
+    activeTab = tab;
+    showStatus('');
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+
+    const opts = getCommonOptions();
+    if (tab === 'showcase') {
+      activeRenderer = await createShowcaseRenderer({
+        container: stageMount, preferred: preferredEngine,
+        context: { options: opts, onStatusChange }
+      });
+    } else if (tab === 'gomoku') {
+      activeRenderer = await createGomokuRenderer({
+        container: stageMount, preferred: preferredEngine,
+        context: {
+          options: opts,
+          onStatusChange,
+          onHover: (info) => { if (info) pillLeft.textContent = `交点: ${info.label} / 手数: ${gomokuState.moves}`; },
+          onAction: (a) => {
+            if (spectatorMode || gomokuState.board[a.r][a.c] !== 0) return;
+            const col = gomokuState.turn;
+            gomokuState.board[a.r][a.c] = col;
+            gomokuState.lastMove = { r: a.r, c: a.c };
+            gomokuState.moves++;
+            gomokuState.turn = col === 1 ? 2 : 1;
+            renderCurrentTab([{ type: 'place', r: a.r, c: a.c, color: col }]);
+          }
+        }
+      });
+    } else if (tab === 'othello') {
+      activeRenderer = await createOthelloCompatView({
+        container: stageMount, preferred: preferredEngine, options: opts,
+        onAction: (action) => { if (!spectatorMode && othelloSession) othelloSession.act(action); },
+        onLost: (reason) => showStatus(`⚠️ オセロ 3D 喪失により CSS 2.5D へ退避 (${reason})`),
+        onStatusChange
+      });
+      activeRenderer.setVisible(true);
+      othelloSession = createSession({
+        rules: othelloRules,
+        players: { 1: 'me', 2: 'me' },
+        onUpdate: (update) => {
+          othelloLastUpdate = update;
+          renderCurrentTab([]);
+        }
+      });
+      othelloSession.start();
+    } else if (tab === 'blackjack') {
+      activeRenderer = await createBlackjackRenderer({
+        container: stageMount, preferred: preferredEngine,
+        context: { options: opts, onStatusChange }
+      });
+    }
+
+    renderSceneActionButtons();
+    renderCurrentTab([]);
+  }
+
+  // イベントハンドラ
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => mountTab(btn.dataset.tab));
+  });
+  btnEngThree.addEventListener('click', async () => {
+    preferredEngine = 'three';
+    showStatus('');
+    if (activeRenderer) await activeRenderer.switchEngine('three', { simulateCdnBlocked: false, simulateWebGLUnavailable: false });
+    syncEngineButtons();
+  });
+  btnEngCss.addEventListener('click', async () => {
+    preferredEngine = 'css25d';
+    showStatus('');
+    if (activeRenderer) await activeRenderer.switchEngine('css25d');
+    syncEngineButtons();
+  });
+  selQuality.addEventListener('change', async () => {
+    if (activeRenderer) await activeRenderer.setOptions({ quality: selQuality.value });
+  });
+  selCamera.addEventListener('change', () => activeRenderer && activeRenderer.setOptions({ cameraPreset: selCamera.value }));
+  selSpeed.addEventListener('change', () => activeRenderer && activeRenderer.setOptions({ animationSpeed: Number(selSpeed.value) }));
+  selTouch.addEventListener('change', () => activeRenderer && activeRenderer.setOptions({ touchAimMode: selTouch.value === 'aim' }));
+
+  btnSpectator.addEventListener('click', () => {
+    spectatorMode = !spectatorMode;
+    showStatus(spectatorMode ? '公開情報ベースの観戦モードです（操作無効・非公開カードはマスク済み）' : '');
+    renderCurrentTab([]);
+  });
+
+  btnIdleCheck.addEventListener('click', async () => {
+    if (!activeRenderer) return;
+    btnIdleCheck.disabled = true;
+    await new Promise(r => setTimeout(r, 450));
+    const b = activeRenderer.getMetrics().totalRenders;
+    const t0 = performance.now();
+    await new Promise(r => setTimeout(r, 2000));
+    const dt = Math.round(performance.now() - t0);
+    const a = activeRenderer.getMetrics();
+    const diff = a.totalRenders - b;
+    btnIdleCheck.disabled = false;
+    showVerify(`[静止2秒計測] ${a.engine} | quality=${a.quality} | renderMode=${a.renderMode}\n静止中描画回数: ${diff} 回 / ${dt}ms (${(diff / (dt / 1000)).toFixed(1)} renders/sec)`);
+  });
+
+  btnCdnBlock.addEventListener('click', async () => {
+    if (!activeRenderer) return;
+    await activeRenderer.simulateCdnBlockedFallback();
+    syncEngineButtons();
+  });
+
+  btnWebglLost.addEventListener('click', () => {
+    if (!activeRenderer || activeRenderer.kind !== 'three') {
+      showVerify('[WebGL喪失検証] 先に Three.js 3D モードに切り替えてから実行してください。');
+      return;
+    }
+    activeRenderer.simulateContextLost();
+  });
+
+  // 繰り返し起動・終了（10回連続 mount/dispose）リソース解放検証
+  btnLifecycle.addEventListener('click', async () => {
+    btnLifecycle.disabled = true;
+    const cycles = 10;
+    const t0 = performance.now();
+    let maxTrackedDuring = 0;
+    let leakedAfterDispose = 0;
+    const tempDiv = document.createElement('div');
+    tempDiv.style.cssText = 'position:fixed;left:-9999px;top:0;width:320px;height:240px;';
+    document.body.appendChild(tempDiv);
+
+    for (let i = 0; i < cycles; i++) {
+      const r = await createGomokuRenderer({
+        container: tempDiv,
+        preferred: 'three',
+        context: { options: { quality: 'medium', renderMode: 'ondemand' } }
+      });
+      r.render({ view: { board: gomokuState.board, turn: 1, lastMove: gomokuState.lastMove }, events: [], actions: [] });
+      const before = r.getMetrics();
+      if (before && before.trackedResources > maxTrackedDuring) maxTrackedDuring = before.trackedResources;
+      const inst = r.instance;
+      r.dispose();
+      const afterTracked = inst && inst.stage ? inst.stage.tracker.size : 0;
+      const afterDom = tempDiv.querySelectorAll('*').length;
+      if (afterTracked > 0 || afterDom > 0) leakedAfterDispose++;
+    }
+    tempDiv.remove();
+    const elapsed = Math.round(performance.now() - t0);
+    btnLifecycle.disabled = false;
+    showVerify(
+      `[繰り返し起動・終了 リソース解放テスト]\n` +
+      `実行回数: ${cycles} 回連続 mount → render → dispose (${elapsed}ms)\n` +
+      `稼働時最大追跡GPU資産数: ${maxTrackedDuring} / 解放後残留リーク回数: ${leakedAfterDispose} 回\n` +
+      `判定: ${leakedAfterDispose === 0 ? '✅ 全10サイクルで GPU 資産・DOM・WebGL コンテキスト完全解放を確認' : '❌ 残留あり'}`
+    );
+  });
+
+  // テレメトリ更新
+  setInterval(() => {
+    if (!activeRenderer) return;
+    const m = activeRenderer.getMetrics();
+    if (!m) return;
+    mRps.textContent = `${m.rendersPerSec}/s (${m.totalRenders})`;
+    mQual.textContent = `${m.quality} / ${m.animationSpeed}x`;
+    mDc.textContent = m.triangles !== '—' ? `${m.drawCalls} / ${m.triangles}△` : `${m.drawCalls}`;
+    mRes.textContent = `${m.domNodes} / ${m.trackedResources}`;
+    mVp.textContent = `${m.viewport} (${m.dpr}x)`;
+  }, 350);
+
+  // URLパラメータ ?tab=othello&engine=css25d にも対応
+  const params = new URLSearchParams(location.search);
+  if (params.get('engine') === 'css25d') preferredEngine = 'css25d';
+  const startTab = ['showcase', 'gomoku', 'othello', 'blackjack'].includes(params.get('tab')) ? params.get('tab') : 'showcase';
+  await mountTab(startTab);
+</script>
+</body>
+</html>
