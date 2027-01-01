@@ -3,16 +3,17 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-function fakeElement() {
+export function fakeElement() {
   return {
-    style: {}, dataset: {}, nextElementSibling: { style: {} }, textContent: '', innerHTML: '', className: '',
+    style: { setProperty() {} }, parentElement: { appendChild() {} }, dataset: {}, nextElementSibling: { style: {} }, textContent: '', innerHTML: '', className: '',
     classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
     appendChild() {}, remove() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => []
   };
 }
 
 // name の例：'othello'（othello-old.js を読む）
-export function loadOld(name) {
+// extra … ゲームによって足りないもの（時計など）を足す
+export function loadOld(name, extra = {}) {
   let code = fs.readFileSync(new URL(`./${name}-old.js`, import.meta.url), 'utf8');
   // 中の変数や関数をテストから使えるように、最後に「のぞき窓」を1行だけ足す
   const end = code.lastIndexOf('})();');
@@ -23,7 +24,7 @@ export function loadOld(name) {
     document: { getElementById: fakeElement, createElement: fakeElement },
     addEventListener() {}, requestAnimationFrame() {},
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); },
-    HubUndo: { setup() {}, push() {}, reset() {}, before() {}, after() {} }, HubParty: { register() {} }, HubKit: { onRules() {} }
+    HubUndo: { setup() {}, push() {}, reset() {}, before() {}, after() {} }, HubParty: { register() {} }, HubKit: { onRules() {} }, ...extra
   };
   context.window = context;
   vm.runInNewContext(code, context);

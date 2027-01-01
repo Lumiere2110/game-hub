@@ -16,13 +16,14 @@
 //   chooseAction… CPU の手を選ぶ関数（cpu.js）。時間がかかるなら Promise を返してもよい。
 //                 続けて行う操作は配列で返す。することがなければ null
 //   cpuDelay    … CPU が打つまでの待ち時間（ミリ秒）
-//   pauseAfter  … 出来事を見せるのに必要な時間を返す関数。CPU はその分だけ待ってから打つ
+//   pauseAfter  … 出来事を見せるのに必要な時間を返す関数。CPU はその分だけ待ってから打つ。2つ目の引数は今の状態
+//   autoAction  … 人の番でも選ぶ余地がないときに、代わりに進める操作を返す関数（なければ null）
 //   sendToGuest … 通信相手へ送る関数（オンラインのときだけ）。2つ目の引数は相手の席
 //   undo        … 一手戻るの記録係（common.js の HubUndo）。before と after を呼ぶ
 export function createSession({
   rules, players: firstPlayers, onUpdate, newGame = () => rules.setup(),
   chooseAction = null, cpuDelay = 0, pauseAfter = () => 0,
-  sendToGuest = null, undo = null
+  autoAction = () => null, sendToGuest = null, undo = null
 }) {
   let state = null;
   let cpuTimer = null;
@@ -51,8 +52,12 @@ export function createSession({
     for (const seat of guestSeats()) sendGuest(seat, events);
     // 同じ画面で2人が遊ぶときは、手番の人から見た内容を出す
     const seat = mySeats.includes(state.turn) ? state.turn : mySeats[0];
-    const wait = pauseAfter(events) + cpuDelay;
-    if (!rules.result(state) && players[state.turn] === 'cpu') cpuTimer = setTimeout(playCpu, wait);
+    const wait = pauseAfter(events, state) + cpuDelay;
+    if (!rules.result(state)) {
+      const turn = state.turn, auto = players[turn] === 'cpu' ? null : autoAction(state);
+      if (players[turn] === 'cpu') cpuTimer = setTimeout(playCpu, wait);
+      else if (auto) cpuTimer = setTimeout(() => commit(turn, auto, true), wait);
+    }
     onUpdate(updateFor(seat, events));
   }
 
@@ -66,11 +71,11 @@ export function createSession({
 
   function commitAll(seat, actions) { for (const action of [].concat(actions ?? [])) commit(seat, action); }
 
-  // 操作を1つ進める。できない操作なら何も変えずに false を返す
-  function commit(seat, action) {
+  // 操作を1つ進める。できない操作なら何も変えずに false を返す。auto … 人が選んだのではなく自動で進めた
+  function commit(seat, action, auto = false) {
     const done = rules.apply(state, seat, action);
     if (done.error) return false;
-    if (undo) undo.before(seat);      // 進める前の状態を記録
+    if (undo) undo.before(seat, auto);      // 進める前の状態を記録
     state = done.state;
     if (undo) undo.after(true);
     publish(done.events);
