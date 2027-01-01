@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>五目並べ 3D / 2.5D 描画システム技術検証</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: radial-gradient(circle at 50% 0%, #1b2140 0%, #0a0c1a 70%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    color: #eef0ff;
+    overflow-x: hidden;
+    padding: 14px 0 24px;
+  }
+  #wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 740px;
+    max-width: 96vw;
+  }
+  #topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .title-block {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    letter-spacing: 2px;
+    font-weight: 600;
+    color: #9fb4ff;
+    text-shadow: 0 0 12px rgba(120,150,255,0.6);
+  }
+  .poc-badge {
+    font-size: 11px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    color: #ffe066;
+    background: rgba(255,224,102,0.12);
+    border: 1px solid rgba(255,224,102,0.38);
+  }
+  #topbar-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .nav-btn {
+    background: transparent;
+    border: 1px solid #3a4278;
+    color: #b9c2f0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .nav-btn:hover { border-color: #6ea8ff; color: #eef0ff; }
+
+  /* 検証コントロールパネル */
+  #poc-controls {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.035);
+    border: 1px solid #2a3160;
+  }
+  .ctrl-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .ctrl-label {
+    font-size: 11px;
+    color: #8c96c9;
+    margin-right: 2px;
+  }
+  .seg {
+    display: inline-flex;
+    background: rgba(8,10,24,0.75);
+    border: 1px solid #2f386e;
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: #9aa3d6;
+    font-size: 12px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s, color 0.15s;
+    white-space: nowrap;
+  }
+  .seg button.active {
+    background: linear-gradient(180deg, #5a6bff, #3444c4);
+    color: #fff;
+    box-shadow: 0 2px 10px rgba(60,80,255,0.45);
+  }
+  .ctrl-select {
+    background: rgba(8,10,24,0.85);
+    border: 1px solid #3a4278;
+    color: #dfe4ff;
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .action-pill {
+    background: rgba(110,168,255,0.14);
+    border: 1px solid #4e7ae6;
+    color: #d7e6ff;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .action-pill:hover { background: rgba(110,168,255,0.26); color: #fff; }
+  .action-pill:disabled { opacity: 0.45; cursor: default; }
+
+  /* HUD */
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: stretch;
+    width: 100%;
+    gap: 10px;
+  }
+  .player-card {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid #2a3160;
+    transition: box-shadow 0.2s, border-color 0.2s;
+  }
+  .player-card.active {
+    border-color: #6ea8ff;
+    box-shadow: 0 0 14px rgba(110,168,255,0.45);
+  }
+  .swatch { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; }
+  .swatch.black { background: radial-gradient(circle at 35% 30%, #666, #000); }
+  .swatch.white { background: radial-gradient(circle at 35% 30%, #fff, #ccc); }
+  .player-info { display: flex; flex-direction: column; line-height: 1.3; }
+  .player-name { font-size: 12px; color: #c7cef5; font-weight: 600; }
+  .player-sub { font-size: 11px; color: #8791c4; }
+
+  /* 3D / 2.5D ステージ */
+  #board-area {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 13;
+    min-height: 340px;
+    max-height: 70vh;
+    border-radius: 14px;
+    background: radial-gradient(circle at 50% 42%, rgba(44,54,104,0.45) 0%, rgba(10,12,26,0.92) 78%);
+    border: 1px solid #2a3160;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.45), inset 0 0 40px rgba(80,100,220,0.12);
+    overflow: hidden;
+  }
+  #stage-mount {
+    position: absolute;
+    inset: 0;
+  }
+  #coord-pill {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    z-index: 3;
+    background: rgba(10,12,26,0.8);
+    border: 1px solid #3a4278;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    color: #c9d2ff;
+    pointer-events: none;
+  }
+  #engine-pill {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    z-index: 3;
+    background: rgba(10,12,26,0.8);
+    border: 1px solid #3a4278;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    color: #ffe066;
+    pointer-events: none;
+  }
+  #loading-banner {
+    position: absolute;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(8,10,22,0.78);
+    color: #cfe0ff;
+    font-size: 14px;
+    z-index: 4;
+    padding: 16px;
+    text-align: center;
+  }
+  #loading-banner.show { display: flex; }
+
+  /* オーバーレイ（common.js の HubKit.fx と同じ構造・ID） */
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: rgba(5,7,15,0.84);
+    border-radius: 14px;
+    text-align: center;
+    padding: 22px;
+    z-index: 6;
+  }
+  #overlay.show { display: flex; }
+  #overlay h2 {
+    margin: 0;
+    font-size: 22px;
+    color: #ffe066;
+    text-shadow: 0 0 14px rgba(255,224,102,0.6);
+  }
+  #overlay p { margin: 0; font-size: 13px; color: #b9c2f0; max-width: 460px; line-height: 1.6; }
+  #overlay-buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  button.choice {
+    background: linear-gradient(180deg, #5a6bff, #3444c4);
+    color: #fff;
+    border: none;
+    padding: 10px 22px;
+    font-size: 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(60,80,255,0.5);
+    transition: transform 0.1s ease;
+  }
+  button.choice.secondary {
+    background: transparent;
+    border: 1px solid #6ea8ff;
+    box-shadow: none;
+  }
+  button.choice:active { transform: scale(0.95); }
+
+  /* テレメトリ / 計測パネル */
+  #metrics-bar {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid #2a3160;
+    font-size: 11px;
+  }
+  .metric-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(8,10,24,0.55);
+  }
+  .metric-k { color: #848ec4; font-size: 10px; }
+  .metric-v { color: #eef0ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #bench-result {
+    width: 100%;
+    font-size: 12px;
+    color: #9fe3ff;
+    background: rgba(78,122,230,0.12);
+    border: 1px solid rgba(110,168,255,0.3);
+    border-radius: 10px;
+    padding: 8px 12px;
+    display: none;
+  }
+  #bench-result.show { display: block; }
+  #hint-text { font-size: 12px; color: #7c86c2; text-align: center; line-height: 1.5; }
+
+  @media (max-width: 600px) {
+    h1 { font-size: 17px; letter-spacing: 1px; }
+    #board-area {
+      aspect-ratio: 1 / 1.06;
+      min-height: 310px;
+    }
+    #poc-controls { padding: 8px 10px; }
+  }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="topbar">
+      <div class="title-block">
+        <h1>五目並べ</h1>
+        <span class="poc-badge">3D / 2.5D 技術検証 PoC</span>
+      </div>
+      <div id="topbar-right">
+        <button id="back-btn" class="nav-btn">モード選択</button>
+        <a class="nav-btn" href="../../games/gomoku.html">既存2D版</a>
+        <a id="hub-link" class="nav-btn" href="../../index.html">← ハブへ</a>
+      </div>
+    </div>
+
+    <div id="poc-controls" aria-label="描画検証設定">
+      <div class="ctrl-group">
+        <span class="ctrl-label">描画方式</span>
+        <div class="seg" role="group" aria-label="描画方式切替">
+          <button id="btn-eng-three" class="active" data-engine="three">Three.js 3D</button>
+          <button id="btn-eng-css" data-engine="css25d">CSS 2.5D</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">固定カメラ</span>
+        <select id="sel-camera" class="ctrl-select" aria-label="固定カメラ角度">
+          <option value="standard" selected>標準（固定）</option>
+          <option value="low">ローアングル</option>
+          <option value="high">ハイアングル</option>
+        </select>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">合法手</span>
+        <select id="sel-legal" class="ctrl-select" aria-label="合法手表示">
+          <option value="candidates" selected>周囲候補</option>
+          <option value="all">全合法手</option>
+          <option value="none">ホバーのみ</option>
+        </select>
+      </div>
+
+      <div class="ctrl-group">
+        <span class="ctrl-label">タッチ操作</span>
+        <select id="sel-touch" class="ctrl-select" aria-label="タッチ操作方式">
+          <option value="aim" selected>スライド照準</option>
+          <option value="tap">即時タップ</option>
+        </select>
+      </div>
+
+      <div class="ctrl-group">
+        <button id="btn-bench" class="action-pill">ベンチマーク（40手配置）</button>
+      </div>
+    </div>
+
+    <div id="hud">
+      <div class="player-card" id="card-black">
+        <div class="swatch black"></div>
+        <div class="player-info">
+          <span class="player-name" id="name-black">黒</span>
+          <span class="player-sub" id="sub-black">0 石</span>
+        </div>
+      </div>
+      <div class="player-card" id="card-white">
+        <div class="swatch white"></div>
+        <div class="player-info">
+          <span class="player-name" id="name-white">白</span>
+          <span class="player-sub" id="sub-white">0 石</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="board-area">
+      <div id="stage-mount"></div>
+      <div id="coord-pill">交点: —</div>
+      <div id="engine-pill">Three.js (WebGL)</div>
+      <div id="loading-banner">描画エンジンを初期化しています…</div>
+      <div id="overlay">
+        <h2 id="overlay-title">五目並べ 3D / 2.5D 検証</h2>
+        <p id="overlay-text">対局中でも上部の切替ボタンから Three.js（3D）と CSS 2.5D をリアルタイムに比較できます。</p>
+        <div id="overlay-buttons"></div>
+      </div>
+    </div>
+
+    <div id="metrics-bar" aria-label="リアルタイム性能メトリクス">
+      <div class="metric-cell"><span class="metric-k">FPS</span><span class="metric-v" id="m-fps">—</span></div>
+      <div class="metric-cell"><span class="metric-k">平均 / P95 (ms)</span><span class="metric-v" id="m-ms">—</span></div>
+      <div class="metric-cell"><span class="metric-k">DrawCalls / 頂点</span><span class="metric-v" id="m-dc">—</span></div>
+      <div class="metric-cell"><span class="metric-k">DOMノード数</span><span class="metric-v" id="m-dom">—</span></div>
+      <div class="metric-cell"><span class="metric-k">表示サイズ / DPR</span><span class="metric-v" id="m-vp">—</span></div>
+    </div>
+    <div id="bench-result"></div>
+
+    <div id="hint-text">
+      縦・横・斜めに5つ並べると勝利 ／ 既存 common.js（ルール説明・一手戻る・演出）と統合済み ／ 既存ゲームは未変更の独立試験実装
+    </div>
+  </div>
+
+<script src="../../games/common.js"></script>
+<script type="module">
+  import {
+    SIZE, EMPTY, BLACK, WHITE,
+    opponent, emptyBoard, cloneBoard, hasEmpty, countStones,
+    checkWinAt, getAllLegalMoves, getCandidateMoves, findBestMove, coordLabel
+  } from './gomoku-core.js';
+  import { ThreeGomokuRenderer } from './renderer-three.js';
+  import { Css25DGomokuRenderer } from './renderer-css25d.js';
+
+  // 既存 common.js の HubKit ルール説明連携
+  if (window.HubKit) {
+    HubKit.onRules(() => HubKit.openRules(`
+      <h3>このページについて（技術検証 PoC）</h3>
+      <p>固定カメラによる <b>Three.js（WebGL 3D）</b> と <b>CSS 2.5D（HTML/CSS 3D Transform）</b> を同一の五目並べロジック上で切り替え比較できる独立した試験実装です。</p>
+      <h3>五目並べのルール</h3>
+      <ul>
+        <li>15×15 の交点に黒と白が交互に石を置き、縦・横・斜めに <b>5つ以上</b> 並べたら勝ちです（長連勝ち・禁じ手なし）。</li>
+        <li>盤面がすべて埋まると引き分けになります。</li>
+      </ul>
+      <h3>操作方法</h3>
+      <ul>
+        <li><b>マウス</b>：交点にカーソルを合わせるとゴースト石が表示され、クリックで配置します。</li>
+        <li><b>タッチ（スライド照準）</b>：盤面を押したまま指を滑らせて交点を選び、指を離すと配置します（盤外へ離すとキャンセル）。</li>
+        <li><b>一手戻る</b>：既存 <code>games/common.js</code> の <code>HubUndo</code> がそのまま動作します。</li>
+      </ul>`, '五目並べ 3D / 2.5D 検証ガイド'));
+  }
+
+  const stageMount = document.getElementById('stage-mount');
+  const coordPill = document.getElementById('coord-pill');
+  const enginePill = document.getElementById('engine-pill');
+  const loadingBanner = document.getElementById('loading-banner');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayText = document.getElementById('overlay-text');
+  const overlayButtons = document.getElementById('overlay-buttons');
+  const backBtn = document.getElementById('back-btn');
+  const cardBlack = document.getElementById('card-black');
+  const cardWhite = document.getElementById('card-white');
+  const nameBlack = document.getElementById('name-black');
+  const nameWhite = document.getElementById('name-white');
+  const subBlack = document.getElementById('sub-black');
+  const subWhite = document.getElementById('sub-white');
+  const btnEngThree = document.getElementById('btn-eng-three');
+  const btnEngCss = document.getElementById('btn-eng-css');
+  const selCamera = document.getElementById('sel-camera');
+  const selLegal = document.getElementById('sel-legal');
+  const selTouch = document.getElementById('sel-touch');
+  const btnBench = document.getElementById('btn-bench');
+  const benchResult = document.getElementById('bench-result');
+
+  const mFps = document.getElementById('m-fps');
+  const mMs = document.getElementById('m-ms');
+  const mDc = document.getElementById('m-dc');
+  const mDom = document.getElementById('m-dom');
+  const mVp = document.getElementById('m-vp');
+
+  // ゲーム状態（描画エンジンとは完全分離）
+  let board = emptyBoard();
+  let current = BLACK;
+  let mode = 'pvp';
+  let humanColor = BLACK;
+  let aiColor = WHITE;
+  let gameActive = false;
+  let lastMove = null;
+  let winLine = null;
+  let aiTimer = null;
+  let benchRunning = false;
+
+  // 描画エンジン状態
+  let engineKey = 'three';
+  let renderer = null;
+  let cameraPreset = 'standard';
+  let legalMode = 'candidates';
+  let touchAimMode = true;
+
+  function getLegalMovesForCurrentMode() {
+    if (!gameActive) return [];
+    if (legalMode === 'all') return getAllLegalMoves(board);
+    if (legalMode === 'candidates') return getCandidateMoves(board);
+    return [];
+  }
+
+  function refreshRendererView() {
+    if (!renderer) return;
+    renderer.syncBoard(board);
+    renderer.setTurnColor(current);
+    renderer.setLastMove(lastMove);
+    renderer.highlightWin(winLine);
+    const canAct = gameActive && !benchRunning && !(mode === 'cpu' && current === aiColor);
+    renderer.setInteractive(canAct);
+    renderer.setLegalMoves(canAct ? getLegalMovesForCurrentMode() : [], legalMode);
+  }
+
+  async function mountEngine(nextEngine) {
+    if (renderer) {
+      renderer.dispose();
+      renderer = null;
+    }
+    engineKey = nextEngine;
+    btnEngThree.classList.toggle('active', engineKey === 'three');
+    btnEngCss.classList.toggle('active', engineKey === 'css25d');
+    loadingBanner.textContent = engineKey === 'three'
+      ? 'Three.js (WebGL) を初期化しています…'
+      : 'CSS 2.5D 盤面を構築しています…';
+    loadingBanner.classList.add('show');
+
+    const inst = engineKey === 'three' ? new ThreeGomokuRenderer() : new Css25DGomokuRenderer();
+    try {
+      await inst.init(stageMount, {
+        cameraPreset,
+        touchAimMode,
+        callbacks: {
+          onHover: (cell) => {
+            coordPill.textContent = cell ? `交点: ${coordLabel(cell.r, cell.c)}` : '交点: —';
+          },
+          onSelect: (r, c) => onCellSelect(r, c)
+        }
+      });
+      renderer = inst;
+      enginePill.textContent = engineKey === 'three' ? 'Three.js (WebGL 3D)' : 'CSS 2.5D (DOM)';
+      loadingBanner.classList.remove('show');
+      refreshRendererView();
+    } catch (err) {
+      console.error(err);
+      loadingBanner.textContent = `Three.js の初期化に失敗しました（${err.message || err}）。CSS 2.5D へ自動フォールバックします。`;
+      if (engineKey === 'three') {
+        setTimeout(() => mountEngine('css25d'), 900);
+      }
+    }
+  }
+
+  function updateHUD() {
+    const counts = countStones(board);
+    subBlack.textContent = `${counts.black} 石`;
+    subWhite.textContent = `${counts.white} 石`;
+    cardBlack.classList.toggle('active', current === BLACK && gameActive);
+    cardWhite.classList.toggle('active', current === WHITE && gameActive);
+    if (mode === 'cpu') {
+      nameBlack.textContent = '黒' + (humanColor === BLACK ? '（あなた）' : '（CPU）');
+      nameWhite.textContent = '白' + (humanColor === WHITE ? '（あなた）' : '（CPU）');
+    } else {
+      nameBlack.textContent = '黒（先手）';
+      nameWhite.textContent = '白（後手）';
+    }
+  }
+
+  function showOverlay(title, text, buttons) {
+    overlayTitle.textContent = title;
+    overlayText.textContent = text;
+    overlayButtons.innerHTML = '';
+    for (const b of buttons) {
+      const btn = document.createElement('button');
+      btn.className = 'choice' + (b.primary ? '' : ' secondary');
+      btn.textContent = b.label;
+      btn.addEventListener('click', b.onClick);
+      overlayButtons.appendChild(btn);
+    }
+    overlay.classList.add('show');
+  }
+
+  function hideOverlay() {
+    overlay.classList.remove('show');
+  }
+
+  function showModeSelect() {
+    clearTimeout(aiTimer);
+    benchRunning = false;
+    btnBench.disabled = false;
+    gameActive = false;
+    board = emptyBoard();
+    current = BLACK;
+    lastMove = null;
+    winLine = null;
+    updateHUD();
+    refreshRendererView();
+    showOverlay(
+      '五目並べ 3D / 2.5D 技術検証',
+      '固定カメラ・立体盤面と駒・マウス/タッチ操作・配置アニメーション・合法手表示・レスポンシブ対応を Three.js と CSS 2.5D で比較検証できます。',
+      [
+        { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', BLACK) },
+        { label: 'CPU戦（黒・先手）', primary: true, onClick: () => startGame('cpu', BLACK) },
+        { label: 'CPU戦（白・後手）', primary: true, onClick: () => startGame('cpu', WHITE) },
+        { label: '検証ガイド', primary: false, onClick: () => window.HubKit && HubKit.showRules() }
+      ]
+    );
+  }
+
+  function startGame(selectedMode, chosenHumanColor) {
+    clearTimeout(aiTimer);
+    if (window.HubUndo) HubUndo.reset();
+    mode = selectedMode;
+    humanColor = chosenHumanColor;
+    aiColor = opponent(humanColor);
+    board = emptyBoard();
+    current = BLACK;
+    lastMove = null;
+    winLine = null;
+    gameActive = true;
+    hideOverlay();
+    updateHUD();
+    refreshRendererView();
+    proceedTurn();
+  }
+
+  function onCellSelect(r, c) {
+    if (!gameActive || benchRunning) return;
+    if (mode === 'cpu' && current !== humanColor) return;
+    if (board[r][c] !== EMPTY) return;
+    applyMove(r, c);
+  }
+
+  function applyMove(r, c) {
+    if (window.HubUndo && !benchRunning) HubUndo.push(current);
+    const mover = current;
+    board[r][c] = mover;
+    lastMove = { r, c };
+    if (renderer) {
+      renderer.placePieceAnimated(r, c, mover);
+      renderer.setLastMove(lastMove);
+    }
+
+    const line = checkWinAt(board, r, c, mover);
+    if (line) {
+      winLine = line;
+      endGame(mover, line);
+      return;
+    }
+    if (!hasEmpty(board)) {
+      endGame(null, null);
+      return;
+    }
+    current = opponent(current);
+    updateHUD();
+    refreshRendererView();
+    proceedTurn();
+  }
+
+  function proceedTurn() {
+    if (!gameActive || benchRunning) return;
+    if (mode === 'cpu' && current === aiColor) {
+      if (renderer) renderer.setInteractive(false);
+      aiTimer = setTimeout(() => {
+        if (!gameActive || mode !== 'cpu' || current !== aiColor) return;
+        const move = findBestMove(board, aiColor);
+        if (move) applyMove(move.r, move.c);
+      }, 420);
+    }
+  }
+
+  function endGame(winner, line) {
+    gameActive = false;
+    winLine = line;
+    updateHUD();
+    refreshRendererView();
+    let title;
+    if (!winner) title = '引き分け！';
+    else if (mode === 'cpu') title = winner === humanColor ? 'あなたの勝ち！' : 'CPUの勝ち';
+    else title = (winner === BLACK ? '黒' : '白') + 'の勝ち！';
+
+    showOverlay(title, winner ? '5つ並びました！描画方式を切り替えて勝利演出も比較できます。' : '盤面がすべて埋まりました。', [
+      { label: 'もう一度', primary: true, onClick: () => startGame(mode, humanColor) },
+      { label: '盤面を見る（閉じる）', primary: false, onClick: hideOverlay },
+      { label: 'モード選択に戻る', primary: false, onClick: showModeSelect }
+    ]);
+  }
+
+  // 性能ベンチマーク（40手を連続アニメーション配置してフレーム時間を計測）
+  async function runBenchmark() {
+    if (!renderer || benchRunning) return;
+    clearTimeout(aiTimer);
+    benchRunning = true;
+    btnBench.disabled = true;
+    hideOverlay();
+    board = emptyBoard();
+    current = BLACK;
+    lastMove = null;
+    winLine = null;
+    gameActive = true;
+    mode = 'pvp';
+    refreshRendererView();
+    updateHUD();
+
+    // 勝敗がつきにくい40手の固定シーケンス（両エンジンで同一条件比較）
+    const coords = [];
+    for (let i = 0; i < 40; i++) {
+      const r = (i * 3 + Math.floor(i / 5) * 2 + 2) % SIZE;
+      const c = (i * 4 + (i % 3) * 3 + 1) % SIZE;
+      if (!coords.some(p => p.r === r && p.c === c)) coords.push({ r, c });
+    }
+
+    const samples = [];
+    let prevTs = performance.now();
+    let sampling = true;
+    const sampleLoop = (now) => {
+      if (!sampling) return;
+      const dt = now - prevTs;
+      prevTs = now;
+      if (dt > 0 && dt < 200) samples.push(dt);
+      requestAnimationFrame(sampleLoop);
+    };
+    requestAnimationFrame(sampleLoop);
+
+    const startTs = performance.now();
+    for (let i = 0; i < coords.length; i++) {
+      const { r, c } = coords[i];
+      if (board[r][c] !== EMPTY) continue;
+      board[r][c] = current;
+      lastMove = { r, c };
+      renderer.placePieceAnimated(r, c, current);
+      renderer.setLastMove(lastMove);
+      current = opponent(current);
+      if (i % 5 === 0) {
+        updateHUD();
+        renderer.setLegalMoves(getLegalMovesForCurrentMode(), legalMode);
+      }
+      await new Promise(res => setTimeout(res, 55));
+    }
+    await new Promise(res => setTimeout(res, 320));
+    sampling = false;
+    const totalMs = performance.now() - startTs;
+
+    updateHUD();
+    benchRunning = false;
+    btnBench.disabled = false;
+    refreshRendererView();
+
+    const m = renderer.getMetrics();
+    const sorted = samples.slice().sort((a, b) => a - b);
+    const avg = samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : m.avgFrameMs;
+    const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : m.p95FrameMs;
+    const maxF = sorted.length ? sorted[sorted.length - 1] : p95;
+    const summary = `[ベンチマーク結果] ${m.engine} | ${coords.length}手連続配置 (${Math.round(totalMs)}ms) | 平均FPS: ${Math.round(1000 / Math.max(1, avg))} | 平均フレーム: ${avg.toFixed(2)}ms | P95: ${p95.toFixed(2)}ms | 最大: ${maxF.toFixed(2)}ms | DrawCalls: ${m.drawCalls} | DOM数: ${m.domNodes}`;
+    benchResult.textContent = summary;
+    benchResult.classList.add('show');
+    window.__lastBenchResult = {
+      engine: m.engine,
+      stonesPlaced: coords.length,
+      totalMs: Math.round(totalMs),
+      avgFps: Math.round(1000 / Math.max(1, avg)),
+      avgFrameMs: Number(avg.toFixed(2)),
+      p95FrameMs: Number(p95.toFixed(2)),
+      maxFrameMs: Number(maxF.toFixed(2)),
+      drawCalls: m.drawCalls,
+      triangles: m.triangles,
+      domNodes: m.domNodes,
+      viewport: m.viewport,
+      dpr: m.dpr
+    };
+  }
+
+  // イベントバインド
+  btnEngThree.addEventListener('click', () => { if (engineKey !== 'three') mountEngine('three'); });
+  btnEngCss.addEventListener('click', () => { if (engineKey !== 'css25d') mountEngine('css25d'); });
+  selCamera.addEventListener('change', () => {
+    cameraPreset = selCamera.value;
+    if (renderer) renderer.setCameraPreset(cameraPreset);
+  });
+  selLegal.addEventListener('change', () => {
+    legalMode = selLegal.value;
+    refreshRendererView();
+  });
+  selTouch.addEventListener('change', () => {
+    touchAimMode = selTouch.value === 'aim';
+    if (renderer) renderer.setTouchAimMode(touchAimMode);
+  });
+  btnBench.addEventListener('click', runBenchmark);
+  backBtn.addEventListener('click', showModeSelect);
+
+  // 既存 common.js の HubUndo 連携（描画方式を問わず一手戻るが動作）
+  if (window.HubUndo) {
+    HubUndo.setup({
+      peer: true,
+      get: () => (gameActive ? { board: cloneBoard(board), current, lastMove } : null),
+      set: (s) => {
+        board = s.board;
+        current = s.current;
+        lastMove = s.lastMove || null;
+        winLine = null;
+        gameActive = true;
+        hideOverlay();
+      },
+      refresh: () => {
+        updateHUD();
+        refreshRendererView();
+        proceedTurn();
+      },
+      mode: () => 'local',
+      isHost: () => false,
+      myId: () => humanColor,
+      people: () => [[BLACK, '黒'], [WHITE, '白']].map(([id, name]) => ({
+        id,
+        name: mode === 'cpu' ? (id === aiColor ? 'CPU' : 'あなた') : name,
+        cpu: mode === 'cpu' && id === aiColor
+      })),
+      active: () => gameActive && !overlay.classList.contains('show'),
+      sendPeer: () => {}
+    });
+  }
+
+  // リアルタイムテレメトリ更新（400msごと）
+  setInterval(() => {
+    if (!renderer) return;
+    const m = renderer.getMetrics();
+    mFps.textContent = `${m.fps} fps`;
+    mMs.textContent = `${m.avgFrameMs} / ${m.p95FrameMs}`;
+    mDc.textContent = m.triangles !== '—' ? `${m.drawCalls} / ${m.triangles}△` : `${m.drawCalls}`;
+    mDom.textContent = `${m.domNodes}`;
+    mVp.textContent = `${m.viewport} (${m.dpr}x)`;
+  }, 400);
+
+  // テスト検証用デバッグフック（自動化・ブラウザ確認用）
+  window.__pocApi = {
+    switchEngine: (k) => mountEngine(k),
+    startGame,
+    runBenchmark,
+    applyMove,
+    getMetrics: () => (renderer ? renderer.getMetrics() : null),
+    testHubPartyCanvasSnapshot: () => {
+      const c = stageMount.querySelector('canvas');
+      if (!c) return { type: 'dom', ok: true };
+      const url = c.toDataURL('image/jpeg', 0.6);
+      return { type: 'canvas', ok: url.length > 1000, dataUrlLength: url.length };
+    }
+  };
+
+  // URLパラメータ ?engine=css25d にも対応
+  const params = new URLSearchParams(location.search);
+  const initialEngine = params.get('engine') === 'css25d' ? 'css25d' : 'three';
+  await mountEngine(initialEngine);
+  showModeSelect();
+</script>
+</body>
+</html>
