@@ -204,6 +204,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="classic-card-public.js"></script>
 <script src="common.js"></script>
 <script>
 (() => {
@@ -377,11 +378,14 @@
   let cpuCount = 3;
   let onlineTotal = 4;
   let version = 0;
+  let publicSequence = 0;
   let peer = null, conn = null, roomCode = null;
   const guests = new Map();
 
   const isAuthority = () => mode === 'cpu' || isHost;
   const mySeat = () => seats.findIndex(s => s.id === myId);
+  const admission = () => HubParty.info?.admission || null;
+  const roomPrefix = () => admission() ? 'daifugo2-room-' : 'daifugo-room-';
 
   // ---------- game engine (ローカル/ホストのみ) ----------
   function startRound(first) {
@@ -726,6 +730,10 @@
         try { c.send({ type: 'sync', seats, view: viewFor(seats.findIndex(s => s.id === id)) }); } catch (e) {}
       }
     }
+    if (isHost && G && HubParty.info?.gameHost) {
+      const publicView = ClassicCardPublic.daifugo.project(G, seats);
+      if (publicView) HubParty.publishPublic(publicView, ++publicSequence);
+    }
     V = viewFor(mySeat());
     render();
     if (!isAuthority() || !G) return;
@@ -736,6 +744,7 @@
   }
 
   function act(action) {
+    if (mode === 'spectate') return;
     if (mode === 'online' && !isHost) { if (conn) conn.send({ type: 'act', action }); return; }
     if (applyAction(mySeat(), action)) afterChange();
   }
@@ -861,10 +870,11 @@
   function showRoundEnd() {
     const rows = V.order.map((seat, place) =>
       `<tr><td>${place + 1}位</td><td class="t">${TITLES[V.titles[seat]]}</td><td>${esc(seats[seat].name)}</td><td>計 ${V.points[seat]}点</td></tr>`).join('');
+    const spectating = mode === 'spectate';
     const canNext = mode === 'cpu' || isHost;
     overlay.dataset.kind = 'round';
     showOverlay(`第${V.round}ラウンド終了`, canNext ? '次のラウンドでは大貧民⇔大富豪で2枚、貧民⇔富豪で1枚カードを交換します' : 'ホストが次のラウンドを始めるのを待っています',
-      canNext ? [
+      spectating ? [] : canNext ? [
         { label: '次のラウンドへ', primary: true, onClick: () => { overlay.dataset.kind = ''; hideOverlay(); act({ type: 'next' }); } },
         { label: 'モード選択に戻る', primary: false, onClick: showModeSelect }
       ] : [{ label: 'モード選択に戻る', primary: false, onClick: showModeSelect }],
@@ -984,9 +994,9 @@
     cleanupPeer();
     mode = 'online'; isHost = true; myId = 'host';
     seats = [{ id: 'host', name, cpu: false }];
-    roomCode = randomCode();
+    roomCode = randomCode(admission() ? 6 : 1);
     showOverlay('オンライン対戦', '部屋を準備しています…', [{ label: 'キャンセル', primary: false, onClick: showModeSelect }]);
-    peer = new Peer('daifugo-room-' + roomCode);
+    peer = new Peer(roomPrefix() + roomCode);
     // 1文字コードは他の部屋と重なることがあるので、使用中なら別の文字で作り直す
     peer.on('error', err => { if (err && err.type === 'unavailable-id' && (window.__roomRetry = (window.__roomRetry || 0) + 1) <= 20) setTimeout(() => hostRoom(name), 0); });
     peer.on('open', () => { window.__roomRetry = 0; });
@@ -1023,14 +1033,21 @@
     startRound(true);
   }
 
-  function onHostData(c, data) { if (HubUndo.handle(data, c.peer)) return;
+  function onHostData(c, data) {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'hello') {
-      if (G || lobbyPlayers().length >= 6) { c.send({ type: 'full' }); return; }
+      if (guests.has(c.peer)) return;
+      if ((data.admission || null) !== admission() || G || lobbyPlayers().length >= 6) {
+        c.send({ type: 'full' });
+        return;
+      }
       guests.set(c.peer, c);
       seats.push({ id: c.peer, name: String(data.name || '').trim().slice(0, 8) || 'ゲスト', cpu: false });
       renderLobby();
-    } else if (data.type === 'act' && G) {
+      return;
+    }
+    if (guests.get(c.peer) !== c || HubUndo.handle(data, c.peer)) return;
+    if (data.type === 'act' && G) {
       const seat = seats.findIndex(s => s.id === c.peer);
       const a = data.action || {};
       if (seat >= 0 && !seats[seat].cpu && a.type !== 'next' && applyAction(seat, a)) afterChange();
@@ -1059,8 +1076,8 @@
     peer = new Peer();
     peer.on('open', id => {
       myId = id;
-      conn = peer.connect('daifugo-room-' + code, { reliable: true });
-      conn.on('open', () => conn.send({ type: 'hello', name }));
+      conn = peer.connect(roomPrefix() + code, { reliable: true });
+      conn.on('open', () => conn.send({ type: 'hello', name, admission: admission() }));
       conn.on('data', onGuestData);
       conn.on('close', onHostLost);
       conn.on('error', () => errorOverlay('コードが正しいか、ホストが待機しているか確認してください。'));
@@ -1093,7 +1110,29 @@
     ]);
   }
 
-  $('back-btn').addEventListener('click', showModeSelect);
+  function spectate() {
+    resetAll();
+    mode = 'spectate';
+    $('back-btn').hidden = true;
+    showOverlay('観戦', '対戦の開始を待っています。', []);
+  }
+
+  function publicView(data) {
+    const view = mode === 'spectate' && ClassicCardPublic.daifugo.validate(data);
+    if (!view) return;
+    seats = view.names.map(name => ({ name }));
+    V = {
+      me: -1, n: seats.length, hands: view.handCounts, turn: view.turn, phase: view.phase,
+      round: view.round, points: view.points, prevTitles: view.prevTitles, titles: view.titles,
+      passed: view.passed, order: view.order, fouls: view.fouls, rev: view.rev, jback: view.jback, bind: view.bind,
+      field: view.field && { by: view.field.by, play: { cards: view.field.cards } },
+      gives: [], pending: null, flash: null
+    };
+    hideOverlay();
+    render();
+  }
+
+  $('back-btn').addEventListener('click', () => { if (mode !== 'spectate') showModeSelect(); });
   window.addEventListener('beforeunload', cleanupPeer);
   showModeSelect();
   // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
@@ -1105,7 +1144,7 @@
     sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
   });
   // パーティ（ハブ）から開かれたときに、部屋の作り方・入り方を教える
-  HubParty.register({ host: n => hostRoom(n), join: (n, c) => joinRoom(n, c) });
+  HubParty.register({ host: n => hostRoom(n), join: (n, c) => joinRoom(n, c), spectate, publicView });
 })();
 </script>
 <div id="repo-name-badge" aria-hidden="true" style="position:fixed;left:6px;bottom:4px;z-index:2147483647;font:11px/1.2 system-ui,sans-serif;color:#888;opacity:.7;pointer-events:none;user-select:none;letter-spacing:.02em">game-hub</div><script>if(self!==top)document.getElementById('repo-name-badge').remove()</script>

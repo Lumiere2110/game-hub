@@ -279,6 +279,8 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="hub-core.js"></script>
+<script src="hub-catalog.js"></script>
 <script src="common.js"></script>
 <script>
 // ルール説明（common.js の HubKit を使う）
@@ -313,6 +315,7 @@ import { createView2d } from './othello/view-dom.js';
 import { createHud } from './othello/hud.js';
 import { createSession, createGuestSession } from './core/session.js';
 import { createNet } from './core/net.js';
+import { createResumableLink } from './core/resumable-link.js';
 
 const PASS_MS = 1600;         // パスの知らせを見せて、次の操作を待つ時間
 const CPU_DELAY_MS = 1000;    // CPU が打つまでの時間
@@ -321,20 +324,56 @@ const COLOR_NAME = { [BLACK]: '黒', [WHITE]: '白' };
 const $ = id => document.getElementById(id);
 const overlay = $('overlay');
 
-let mode = null;              // 'pvp'（同じ画面） | 'cpu' | 'online'
+let mode = null;
 let mySeat = BLACK;           // CPU戦とオンラインでの自分の色
-let session = null;           // 今の対戦の進行役
+let session = null;
+let engine = null;
 let playing = false;          // 対戦中か（結果画面やメニューでは false）
 let gameNumber = 0;           // 何回目の対戦か（一手戻るの記録を対戦ごとに分ける）
 let pauseTimer = null;
 
-const net = createNet('othello2');
+const definition = GameHub.registerCatalog([{ href: 'games/othello.html' }]).get('othello');
+const net = createNet(definition.roomName, { codeLength: 6 });
+let snapshot = null;
+let revision = 0;
+let lastRevision = 0;
+let publicSequence = 0;
+let actionId = 0;
+let lastActionId = 0;
+
+const credentialKey = code => 'game-hub:othello:' + HubParty.info.launchId + ':' + code;
+const readCredential = code => {
+  try { return HubParty.inParty ? sessionStorage.getItem(credentialKey(code)) : null; } catch { return null; }
+};
+const saveCredential = (code, value) => {
+  try { if (HubParty.inParty) sessionStorage.setItem(credentialKey(code), value); } catch {}
+};
+const link = createResumableLink(net, {
+  onStatus: connectionStatus,
+  onData: data => isHost() ? onGuestMessage(data) : onHostMessage(data),
+  onRoom: showRoomCode,
+  getCredential: readCredential,
+  saveCredential
+});
+
+function bindSession(makeEngine) {
+  let current = null;
+  let notify = () => {};
+  engine = makeEngine(update => { current = update; notify(update); });
+  session = GameHub.createSession({
+    getView: () => current,
+    subscribe(listener) { notify = listener; return () => { notify = () => {}; }; },
+    dispatch: action => engine.act(action),
+    dispose: () => engine.stop()
+  });
+  session.subscribe(onUpdate);
+}
 const isHost = () => mode === 'online' && mySeat === BLACK;   // 部屋を作った人が黒で、計算も受け持つ
 const pauseAfter = events => events.some(e => e.type === 'pass') ? PASS_MS : 0;
 
 // ---------- 画面（2D と 3D の切り替え） ----------
 const VIEW_KEY = 'othello-view';                // 選んだ表示を覚えておく名前
-const onAction = action => { if (playing) session.act(action); };
+const onAction = action => { if (playing) session.dispatch(action); };
 const hud = createHud();
 const view2d = createView2d({ boardEl: $('board'), onAction });
 let view3d = null;            // 3D の盤は、最初に選ばれたときに作る
@@ -419,21 +458,35 @@ function startGame(newMode, seat) {
   gameNumber++;
   HubUndo.reset();
   const other = seat === BLACK ? WHITE : BLACK;
-  const opponentKind = { pvp: 'me', cpu: 'cpu', online: 'guest' }[mode];
-  session = createSession({
-    rules, onUpdate, pauseAfter, chooseAction,
+  const opponentKind = { local: 'me', cpu: 'cpu', online: 'guest' }[mode];
+  GameHub.createLaunch(definition, {
+    mode, launchId: HubParty.info?.launchId || String(gameNumber),
+    seats: [BLACK, WHITE].map(color => ({
+      id: String(color), role: color === BLACK ? 'p0' : 'p1',
+      actor: mode === 'cpu' && color !== seat ? 'cpu' : 'human'
+    }))
+  });
+  bindSession(publish => createSession({
+    rules, onUpdate: update => {
+      publish(update);
+      if (mode === 'online') HubParty.publishPublic(
+        { board: update.view.board, turn: update.view.turn }, ++publicSequence);
+    }, pauseAfter, chooseAction,
     players: { [seat]: 'me', [other]: opponentKind },
     cpuDelay: CPU_DELAY_MS,
-    sendToGuest: mode === 'online' ? net.send : null,
+    sendToGuest: mode === 'online' ? update => {
+      snapshot = { ...update, type: 'snapshot', revision: ++revision, matchId: gameNumber };
+      link.send(snapshot);
+    } : null,
     undo: HubUndo
-  });
-  session.start();
+  }));
+  engine.start();
 }
 
 function stopGame() {
   clearTimeout(pauseTimer);
-  if (session) session.stop();
-  session = null;
+  if (session) session.dispose();
+  session = engine = null;
   playing = false;
   hud.hidePass();
 }
@@ -441,7 +494,7 @@ function stopGame() {
 function showResult({ winner, black, white }) {
   let title;
   if (winner === null) title = '引き分け！';
-  else if (mode === 'pvp') title = COLOR_NAME[winner] + 'の勝ち！';
+  else if (mode === 'local') title = COLOR_NAME[winner] + 'の勝ち！';
   else if (winner === mySeat) title = 'あなたの勝ち！';
   else title = mode === 'cpu' ? 'CPUの勝ち' : '相手の勝ち';
   showOverlay(title, `黒 ${black} - 白 ${white}`, [
@@ -452,9 +505,9 @@ function showResult({ winner, black, white }) {
 
 function playAgain() {
   if (mode !== 'online') startGame(mode, mySeat);
-  else if (!net.connected) showDisconnected();
+  else if (!link.ready) connectionStatus('reconnecting');
   else if (isHost()) startGame('online', mySeat);
-  else net.send({ type: 'rematch' });       // 始めるのはホスト。始まると結果画面が閉じる
+  else link.send({ type: 'rematch', matchId: gameNumber });       // 始めるのはホスト。始まると結果画面が閉じる
 }
 
 // ---------- メニュー ----------
@@ -476,12 +529,12 @@ function hideOverlay() { overlay.classList.remove('show'); }
 
 function showModeSelect() {
   stopGame();
-  net.close();
+  link.leave();
   mode = null;
   // 後ろに最初の盤を出しておく
   showBoard({ view: rules.viewFor(rules.setup(), BLACK), events: [], actions: [], names: seatNames(), playing: false });
   showOverlay('オセロ', '対戦モードを選んでください', [
-    { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', BLACK) },
+    { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('local', BLACK) },
     { label: 'CPU戦', primary: true, onClick: showColorSelect },
     { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
     { label: 'ルール説明', onClick: () => HubKit.showRules() }
@@ -505,27 +558,42 @@ function showOnlineMenu() {
   ]);
 }
 
-function showDisconnected() {
+function connectionStatus(status) {
+  if (status === 'ready' || status === 'resumed') {
+    if (isHost()) {
+      if (status === 'ready') startGame('online', BLACK);
+      else {
+        lastActionId = 0;
+        const update = session.getView();
+        link.send({ ...snapshot, events: [] });
+        onUpdate({ ...update, events: [] });
+      }
+    }
+    return;
+  }
+  if (status === 'connecting') return;
+  if (status === 'reconnecting') {
+    playing = false;
+    clearTimeout(pauseTimer);
+    hud.hidePass();
+    showOverlay('再接続中…', '対戦を一時停止しています。相手との接続を待っています。', [
+      { label: '対戦を終了', onClick: showModeSelect }
+    ]);
+    return;
+  }
   stopGame();
-  showOverlay('相手が切断しました', '通信が切れてしまいました', [
-    { label: 'モード選択に戻る', primary: true, onClick: showModeSelect }
-  ]);
+  showJoinError(status === 'expired' ? '再接続の待ち時間が終わりました。' :
+    status === 'rejected' ? 'この部屋には参加できません。' : '部屋に接続できませんでした。');
 }
-// 対戦中に切れたらすぐ知らせる。結果画面のときは、結果を見られるようにそのままにする
-function onPeerClosed() { if (playing) showDisconnected(); }
 
 function hostRoom() {
   stopGame();
+  mode = 'online';
+  mySeat = BLACK;
+  snapshot = null;
+  lastActionId = 0;
   showOverlay('オンライン対戦', '部屋を準備しています…', [{ label: 'キャンセル', onClick: showModeSelect }]);
-  net.host({
-    onRoom: showRoomCode,
-    onOpen: () => startGame('online', BLACK),
-    onData: onGuestMessage,
-    onClose: onPeerClosed,
-    onError: () => showOverlay('接続エラー', '部屋を作成できませんでした。もう一度お試しください。', [
-      { label: '戻る', primary: true, onClick: showModeSelect }
-    ])
-  });
+  link.host(HubParty.info?.admission);
 }
 function showRoomCode(code) {
   showOverlay(
@@ -546,36 +614,52 @@ function showRoomCode(code) {
 }
 // ホストに届いたもの
 function onGuestMessage(data) {
-  if (HubUndo.handle(data, WHITE) || !session) return;
-  if (data.type === 'action') session.receive(data.action);
-  else if (data.type === 'rematch' && !playing) startGame('online', BLACK);
+  if (!engine) return;
+  if (data.type === 'leave') {
+    stopGame();
+    link.close();
+    showOverlay('相手が切断しました', '相手が対戦を終了しました', [
+      { label: 'モード選択に戻る', primary: true, onClick: showModeSelect }
+    ]);
+    return;
+  }
+  if (HubUndo.handle(data, WHITE)) return;
+  if (data.type === 'action') {
+    if (!playing || data.matchId !== gameNumber || data.baseRevision !== snapshot.revision ||
+        !Number.isSafeInteger(data.actionId) || data.actionId <= lastActionId) {
+      link.send({ ...snapshot, events: [] });
+      return;
+    }
+    lastActionId = data.actionId;
+    engine.receive(data.action);
+  } else if (data.type === 'rematch' && data.matchId === gameNumber && snapshot.result) startGame('online', BLACK);
 }
 
 function showJoinRoom() {
-  net.close();
-  showOverlay('部屋に入る', 'ホストから伝えられた1文字のコードを入力してください', [
+  link.leave();
+  showOverlay('部屋に入る', 'ホストから伝えられた6文字のコードを入力してください', [
     { label: '接続する', primary: true, onClick: () => joinRoom($('code-input').value) },
     { label: '戻る', onClick: showModeSelect }
-  ], '<input id="code-input" maxlength="1" placeholder="例: A" autocomplete="off" />');
+  ], '<input id="code-input" maxlength="6" placeholder="例: ABC234" autocomplete="off" />');
   const input = $('code-input');
   input.focus();
   input.addEventListener('keydown', e => { if (e.key === 'Enter') joinRoom(input.value); });
 }
 function joinRoom(text) {
   const code = String(text || '').trim().toUpperCase();
-  if (!code) return;
+  if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) { showJoinError('6文字の部屋コードを入力してください。'); return; }
   stopGame();
+  mode = 'online';
+  mySeat = WHITE;
+  lastRevision = 0;
+  actionId = 0;
+  bindSession(publish => createGuestSession({
+    send: ({ action }) => link.send({ type: 'action', action, matchId: gameNumber,
+      baseRevision: lastRevision, actionId: ++actionId }),
+    onUpdate: publish
+  }));
   showOverlay('接続中…', 'ホストの部屋に接続しています', [{ label: 'キャンセル', onClick: showModeSelect }]);
-  net.join(code, {
-    onOpen: () => {
-      mode = 'online';
-      mySeat = WHITE;
-      session = createGuestSession({ send: net.send, onUpdate });
-    },
-    onData: onHostMessage,
-    onClose: onPeerClosed,
-    onError: () => showJoinError('コードが正しいか、ホストが待機しているか確認してください。')
-  });
+  link.join(code, HubParty.info?.admission);
 }
 function showJoinError(text) {
   showOverlay('接続エラー', text, [
@@ -585,16 +669,34 @@ function showJoinError(text) {
 }
 // 参加した側に届いたもの
 function onHostMessage(data) {
-  if (HubUndo.handle(data) || !session) return;
-  if (data.type === 'update') session.receiveUpdate(data);
-  else if (data.type === 'full') { net.close(); stopGame(); showJoinError('この部屋では、もう対戦が始まっています。'); }
+  if (!engine || HubUndo.handle(data)) return;
+  if (data.type !== 'snapshot' || !Number.isSafeInteger(data.revision) || data.revision < lastRevision) return;
+  lastRevision = data.revision;
+  gameNumber = data.matchId;
+  engine.receiveUpdate(data);
+}
+
+function spectate() {
+  stopGame();
+  mode = 'spectate';
+  showOverlay('観戦', '対戦の開始を待っています。', []);
+}
+function publicView(update) {
+  if (mode !== 'spectate') return;
+  showBoard({ view: update, events: [], actions: [], names: seatNames(),
+    playing: !rules.result(update) });
+  const result = rules.result(update);
+  if (result) {
+    const title = result.winner === null ? '引き分け！' : COLOR_NAME[result.winner] + 'の勝ち！';
+    showOverlay(title, '黒 ' + result.black + ' - 白 ' + result.white, []);
+  } else hideOverlay();
 }
 
 // ---------- ハブ共通の機能（common.js）とつなぐ ----------
 // 一手戻る：状態を持っているのは計算する側だけ。参加した側は common.js がホストに頼む
 HubUndo.setup({
-  get: () => (playing && session.getState ? session.getState() : null),
-  set: state => session.restore(state),
+  get: () => (playing && engine?.getState ? engine.getState() : null),
+  set: state => engine.restore(state),
   refresh: () => {},                       // restore が画面の更新と送信までする
   tag: () => gameNumber,
   active: () => playing && !overlay.classList.contains('show'),
@@ -605,16 +707,16 @@ HubUndo.setup({
     const name = mode === 'online' ? '相手' : isCpu ? 'CPU' : mode === 'cpu' ? 'あなた' : COLOR_NAME[seat];
     return { id: seat, name, cpu: isCpu };
   }),
-  sendToHost: net.send,
-  sendTo: (seat, message) => net.send(message)
+  sendToHost: link.send,
+  sendTo: (seat, message) => link.send(message)
 });
 
-$('back-btn').addEventListener('click', showModeSelect);
-window.addEventListener('beforeunload', net.close);
+$('back-btn').addEventListener('click', () => { if (mode !== 'spectate') showModeSelect(); });
+window.addEventListener('pagehide', () => { stopGame(); link.close(); });
 showModeSelect();
-if (loadView() === '3d') switchTo3d();      // 前に 3D を選んでいたら、3D で始める
+if (loadView() === '3d') switchTo3d();
 // パーティ（ハブ）から開かれたときに、部屋の作り方・入り方を教える
-HubParty.register({ host: hostRoom, join: (name, code) => joinRoom(code) });
+HubParty.register({ host: hostRoom, join: (name, code) => joinRoom(code), spectate, publicView });
 </script>
 <div id="repo-name-badge" aria-hidden="true" style="position:fixed;left:6px;bottom:4px;z-index:2147483647;font:11px/1.2 system-ui,sans-serif;color:#888;opacity:.7;pointer-events:none;user-select:none;letter-spacing:.02em">game-hub</div><script>if(self!==top)document.getElementById('repo-name-badge').remove()</script>
 </body>

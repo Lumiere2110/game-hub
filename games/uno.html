@@ -185,6 +185,7 @@
   </div>
 
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="uno-public.js"></script>
 <script src="common.js"></script>
 <script>
 (() => {
@@ -257,10 +258,13 @@
   let cpuCount = 3;
   let onlineTotal = 4;
   let version = 0;
+  let publicSequence = 0;
   let peer = null, conn = null, roomCode = null;
   const guests = new Map();
   const isAuthority = () => mode === 'cpu' || isHost;
   const mySeat = () => seats.findIndex(s => s.id === myId);
+  const admission = () => HubParty.info?.admission || null;
+  const roomPrefix = () => admission() ? 'uno2-room-' : 'uno-room-';
 
   // ---------- engine (CPU戦/ホスト) ----------
   function startGame() {
@@ -463,12 +467,17 @@
   function afterChange() {
     version++;
     if (isHost) for (const [id, c] of guests) { try { c.send({ type: 'sync', seats, view: viewFor(seats.findIndex(s => s.id === id)) }); } catch (e) {} }
+    if (isHost && G && HubParty.info?.gameHost) {
+      const publicView = UnoPublic.project(G, seats);
+      if (publicView) HubParty.publishPublic(publicView, ++publicSequence);
+    }
     V = viewFor(mySeat());
     render();
     if (!isAuthority() || !G || G.phase === 'over') return;
     if (seats[G.turn] && seats[G.turn].cpu) { const v = version; setTimeout(() => cpuStep(v), 1900); }
   }
   function act(a) {
+    if (mode === 'spectate') return;
     if (mode === 'online' && !isHost) { if (conn) conn.send({ type: 'act', action: a }); return; }
     if (applyAction(mySeat(), a)) afterChange();
   }
@@ -588,11 +597,12 @@
 
   function showResult() {
     const w = V.winner;
-    const rows = V.hands.map((h, i) => `<tr><td>${esc(seats[i].name)}</td><td>残り${h.length}枚</td><td>合計 ${V.scores[i]}点</td></tr>`).join('');
+    const rows = V.hands.map((h, i) => `<tr><td>${esc(seats[i].name)}</td><td>残り${Array.isArray(h) ? h.length : h}枚</td><td>合計 ${V.scores[i]}点</td></tr>`).join('');
+    const spectating = mode === 'spectate';
     const canAgain = mode === 'cpu' || isHost;
     overlay.dataset.kind = 'result';
-    showOverlay(w === V.me ? 'あなたの勝ち！' : `${seats[w].name}の勝ち`, `ほかの人の残りカードから ${V.gained}点 を獲得` + (canAgain ? '' : '。ホストが次のゲームを始めるのを待っています'),
-      canAgain ? [
+    showOverlay(w === V.me ? 'あなたの勝ち！' : `${seats[w].name}の勝ち`, `ほかの人の残りカードから ${V.gained}点 を獲得` + (canAgain || spectating ? '' : '。ホストが次のゲームを始めるのを待っています'),
+      spectating ? [] : canAgain ? [
         { label: '次のゲーム', primary: true, onClick: () => { overlay.dataset.kind = ''; hideOverlay(); startGame(); } },
         { label: 'モード選択に戻る', primary: false, onClick: showModeSelect }
       ] : [{ label: 'モード選択に戻る', primary: false, onClick: showModeSelect }],
@@ -685,9 +695,9 @@
     cleanupPeer();
     mode = 'online'; isHost = true; myId = 'host';
     seats = [{ id: 'host', name, cpu: false }];
-    roomCode = randomCode();
+    roomCode = randomCode(admission() ? 6 : 1);
     showOverlay('オンライン対戦', '部屋を準備しています…', [{ label: 'キャンセル', primary: false, onClick: showModeSelect }]);
-    peer = new Peer('uno-room-' + roomCode);
+    peer = new Peer(roomPrefix() + roomCode);
     // 1文字コードは他の部屋と重なることがあるので、使用中なら別の文字で作り直す
     peer.on('error', err => { if (err && err.type === 'unavailable-id' && (window.__roomRetry = (window.__roomRetry || 0) + 1) <= 20) setTimeout(() => hostRoom(name), 0); });
     peer.on('open', () => { window.__roomRetry = 0; });
@@ -719,14 +729,21 @@
         <div class="row" style="font-size:13px;color:#9aa3d6">合計人数 <div class="seg">${seg}</div></div>`);
     overlayExtra.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { onlineTotal = +b.dataset.n; renderLobby(); }));
   }
-  function onHostData(c, data) { if (HubUndo.handle(data, c.peer)) return;
+  function onHostData(c, data) {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'hello') {
-      if (G || lobbyPlayers().length >= 6) { c.send({ type: 'full' }); return; }
+      if (guests.has(c.peer)) return;
+      if ((data.admission || null) !== admission() || G || lobbyPlayers().length >= 6) {
+        c.send({ type: 'full' });
+        return;
+      }
       guests.set(c.peer, c);
       seats.push({ id: c.peer, name: String(data.name || '').trim().slice(0, 8) || 'ゲスト', cpu: false });
       renderLobby();
-    } else if (data.type === 'act' && G) {
+      return;
+    }
+    if (guests.get(c.peer) !== c || HubUndo.handle(data, c.peer)) return;
+    if (data.type === 'act' && G) {
       const seat = seats.findIndex(s => s.id === c.peer);
       if (seat >= 0 && !seats[seat].cpu && applyAction(seat, data.action || {})) afterChange();
     }
@@ -748,8 +765,8 @@
     peer = new Peer();
     peer.on('open', id => {
       myId = id;
-      conn = peer.connect('uno-room-' + code, { reliable: true });
-      conn.on('open', () => conn.send({ type: 'hello', name }));
+      conn = peer.connect(roomPrefix() + code, { reliable: true });
+      conn.on('open', () => conn.send({ type: 'hello', name, admission: admission() }));
       conn.on('data', onGuestData);
       conn.on('close', onHostLost);
       conn.on('error', () => errorOverlay('コードが正しいか、ホストが待機しているか確認してください。'));
@@ -779,7 +796,29 @@
     ]);
   }
 
-  $('back-btn').addEventListener('click', showModeSelect);
+  function spectate() {
+    resetAll();
+    mode = 'spectate';
+    $('back-btn').hidden = true;
+    showOverlay('観戦', '対戦の開始を待っています。', []);
+  }
+
+  function publicView(data) {
+    const view = mode === 'spectate' && UnoPublic.validate(data);
+    if (!view) return;
+    seats = view.names.map(name => ({ name }));
+    // 観戦では操作席がなく、既存の描画へは公開データから組み立てた表示値だけを渡す。
+    V = {
+      me: -1, n: seats.length, hands: view.handCounts, scores: view.scores,
+      deck: view.deckCount, discard: [view.discard], turn: view.turn, dir: view.direction,
+      phase: view.phase, color: view.color, pending: view.pending, winner: view.winner,
+      gained: view.gained, logs: [], drawn: null
+    };
+    hideOverlay();
+    render();
+  }
+
+  $('back-btn').addEventListener('click', () => { if (mode !== 'spectate') showModeSelect(); });
   window.addEventListener('beforeunload', cleanupPeer);
   showModeSelect();
   // 一手戻る（common.js）にゲームの状態と通信のしかたを教える
@@ -791,7 +830,7 @@
     sendTo: (id, m) => { const c = guests.get(id); if (c) { try { c.send(m); } catch (e) {} } }
   });
   // パーティ（ハブ）から開かれたときに、部屋の作り方・入り方を教える
-  HubParty.register({ host: n => hostRoom(n), join: (n, c) => joinRoom(n, c) });
+  HubParty.register({ host: n => hostRoom(n), join: (n, c) => joinRoom(n, c), spectate, publicView });
 })();
 </script>
 <div id="repo-name-badge" aria-hidden="true" style="position:fixed;left:6px;bottom:4px;z-index:2147483647;font:11px/1.2 system-ui,sans-serif;color:#888;opacity:.7;pointer-events:none;user-select:none;letter-spacing:.02em">game-hub</div><script>if(self!==top)document.getElementById('repo-name-badge').remove()</script>

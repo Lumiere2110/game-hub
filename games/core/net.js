@@ -14,7 +14,7 @@ const MAX_RETRY = 20;      // コードがほかの部屋と重なったとき�
 // roomName の例：'othello2'。部屋の名前は「othello2-room-コード」になる。
 // 通信の内容を変えたら、この名前の数字も変える。古いページと新しいページがつながるのを防ぐため。
 // （「-room-」はハブのパーティ機能がコードを見つける目印なので変えない）
-export function createNet(roomName) {
+export function createNet(roomName, { codeLength = 1 } = {}) {
   let peer = null, conn = null;
 
   function close() {
@@ -44,7 +44,7 @@ export function createNet(roomName) {
 
   function host(h, retry = 0) {
     close();
-    const code = CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    const code = Array.from({ length: codeLength }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
     const p = peer = new window.Peer(`${roomName}-room-${code}`);
     p.on('open', () => { if (peer === p && h.onRoom) h.onRoom(code); });
     p.on('connection', c => {
@@ -78,7 +78,12 @@ export function createNet(roomName) {
     p.on('error', () => { if (!conn || !conn.open) fail(); });
   }
 
+  function drop() {
+    const previous = conn;
+    conn = null;
+    if (previous) previous.close();
+  }
   function send(data) { if (conn) { try { conn.send(data); } catch (e) {} } }
 
-  return { host, join, send, close, get connected() { return !!conn; } };
+  return { host, join, send, close, drop, get connected() { return !!conn; } };
 }

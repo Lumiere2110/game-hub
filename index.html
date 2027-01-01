@@ -175,9 +175,12 @@
     <div id="sections"></div>
   </div>
 
+<script src="games/hub-core.js"></script>
+<script src="games/uno-public.js"></script>
+<script src="games/classic-card-public.js"></script>
+<script src="games/hub-catalog.js"></script>
 <script>
-  // 新しいゲームを追加するときは、この配列に1件足すだけでカードが増える（category でカテゴリを指定）
-  const games = [
+  const catalog = GameHub.registerCatalog([
     {
       title: 'ブロック崩し',
       desc: 'パドルでボールを操り、ブロックを全て破壊しよう。レベルが進むほどスピードアップ。',
@@ -418,7 +421,8 @@
       category: 'other',
       tag: '2〜10人用'
     }
-  ];
+  ]);
+  const games = catalog.games;
 
   const categories = [
     { id: 'trump', name: 'トランプ', icon: '🃏', desc: '52枚のトランプで遊ぶカードゲーム' },
@@ -537,8 +541,8 @@
   #play-layer.show { display: flex; animation: pm-fade 0.25s ease; }
   #play-top { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: #141834; border-bottom: 1px solid #2a3160; font-size: 13px; flex-wrap: wrap; }
   #play-top .grow { flex: 1; color: #b9c2f0; }
-  #play-frame, #spec-frame { flex: 1; width: 100%; border: 0; background: #0a0c1a; }
-  #spec-wait { flex: 1; display: flex; align-items: center; justify-content: center; color: #9aa3d6; }
+  #play-frame { flex: 1; width: 100%; border: 0; background: #0a0c1a; }
+  #play-wait { flex: 1; display: flex; align-items: center; justify-content: center; color: #9aa3d6; }
 
   #proposals { position: fixed; right: 16px; bottom: 16px; z-index: 70; display: flex; flex-direction: column; gap: 10px; align-items: flex-end; max-width: calc(100vw - 32px); }
   .prop { background: #141834; border: 1px solid #ffd166; border-radius: 14px; padding: 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); width: 280px; max-width: 100%; animation: prop-in 0.3s cubic-bezier(.2,1.4,.4,1); }
@@ -556,8 +560,7 @@
 <div id="play-layer">
   <div id="play-top"><span class="grow" id="play-status"></span><span id="play-buttons"></span></div>
   <iframe id="play-frame" title="ゲーム" allow="autoplay; fullscreen"></iframe>
-  <div id="spec-wait">ゲームの画面を待っています…</div>
-  <iframe id="spec-frame" title="観戦"></iframe>
+  <div id="play-wait">この対戦が終わるまで待機中です</div>
 </div>
 <div id="proposals"></div>
 <div id="ptoast"></div>
@@ -565,25 +568,8 @@
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 (() => {
-  // ---------- パーティでの遊び方（ゲームごとの役割） ----------
-  // duo: 2人対戦（1人目がゲームの部屋を作る）／solo: 各自で遊ぶ／それ以外は人数の範囲
-  const DUO = {
-    chess: ['白（先手）', '黒（後手）'], shogi: ['先手', '後手'], gungi: ['先手', '後手'],
-    go: ['黒（先手）', '白（後手）'], gomoku: ['黒（先手）', '白（後手）'], othello: ['黒（先手）', '白（後手）'],
-    speed: ['プレイヤー1', 'プレイヤー2'], tetris: ['プレイヤー1', 'プレイヤー2'], puyo: ['プレイヤー1', 'プレイヤー2'],
-    gishinanki: ['プレイヤー1', 'プレイヤー2'], nabla: ['プレイヤー1', 'プレイヤー2']
-  };
-  const keyOf = g => g.href.replace(/^.*\//, '').replace('.html', '');
-  function rolesOf(g) {
-    const k = keyOf(g);
-    const spec = { id: 'spec', name: '観戦', min: 0, max: 99 };
-    if (k === 'breakout') return [{ id: 'play', name: 'プレイヤー', note: '各自で遊ぶ', min: 1, max: 99 }, spec];
-    if (DUO[k]) return [{ id: 'p0', name: DUO[k][0], min: 1, max: 1 }, { id: 'p1', name: DUO[k][1], min: 1, max: 1 }, spec];
-    const m = g.tag.match(/(\d+)\D*?(?:〜(\d+))?人/);
-    const lo = m ? +m[1] : 2, hi = m && m[2] ? +m[2] : (/以上/.test(g.tag) ? 12 : lo);
-    return [{ id: 'play', name: 'プレイヤー', min: Math.max(2, lo), max: Math.max(2, hi) }, spec];
-  }
-  const gameByHref = h => games.find(g => g.href === h);
+  const rolesOf = GameHub.partyRoles;
+  const gameByHref = catalog.byHref;
 
   // ---------- 状態 ----------
   const $ = id => document.getElementById(id);
@@ -591,7 +577,8 @@
   let peer = null, hostConn = null, isHost = false, myId = null, myName = '';
   const conns = new Map();                 // ホスト：メンバーのid → 接続
   let P = null;                            // パーティの状態（ホストが持ち、全員に配る）
-  let openedLaunch = null, exitedLaunch = null, sentCode = null, specReady = false;
+  let openedLaunch = null, exitedLaunch = null, frameReady = false, sentCode = null, sentPublic = null;
+  let launchSequence = 0;
   const proposals = [];
 
   function toast(t, ms = 2400) { const el = $('ptoast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), ms); }
@@ -601,49 +588,64 @@
   const nameOf = id => { const m = P && P.members.find(x => x.id === id); return m ? m.name : '？'; };
 
   // ---------- 通信 ----------
-  function send(d) { if (isHost) handle(myId, d); else if (hostConn) { try { hostConn.send(d); } catch (e) {} } }
-  function sendTo(id, d) { if (id === myId) onFromHost(d); else { const c = conns.get(id); if (c) { try { c.send(d); } catch (e) {} } } }
-  function broadcast() { for (const [, c] of conns) { try { c.send({ type: 'state', P }); } catch (e) {} } onFromHost({ type: 'state', P }); }
+  function send(message) {
+    const data = { ...message, protocolVersion: GameHub.version };
+    if (isHost) handle(myId, data);
+    else if (hostConn && hostConn.open) { try { hostConn.send(data); } catch (e) {} }
+  }
+  function broadcast() {
+    P.revision++;
+    for (const [id, c] of conns) {
+      if (!P.members.some(member => member.id === id)) continue;
+      try { c.send({ type: 'state', protocolVersion: GameHub.version, P: GameHub.stateForMember(P, id) }); } catch (e) {}
+    }
+    onFromHost({ type: 'state', protocolVersion: GameHub.version, P });
+  }
 
   function createParty(name, retry = 0) {
     cleanup();
     const code = randomCode();
-    peer = new Peer('gamehub-party-' + code);
-    peer.on('open', id => {
+    const currentPeer = peer = new Peer('gamehub-party-' + code);
+    currentPeer.on('open', id => {
+      if (peer !== currentPeer) return;
       isHost = true; myId = id; myName = name;
-      P = { code, hostId: id, members: [{ id, name }], phase: 'idle', game: null, roles: {}, launch: null };
+      P = { code, partyId: id, revision: 0, hostId: id, members: [{ id, name }], phase: 'idle', game: null, roles: Object.create(null), launch: null };
       broadcast();
       closeModal();
       toast('パーティを作成しました。コードを友達に伝えてください');
     });
-    peer.on('error', err => {
+    currentPeer.on('error', err => {
+      if (peer !== currentPeer) return;
       if (err && err.type === 'unavailable-id' && retry < 5) return createParty(name, retry + 1);
       if (!P) showError('パーティを作れませんでした（' + (err && err.type) + '）');
     });
-    peer.on('connection', c => {
-      c.on('data', d => handle(c.peer, d));
-      c.on('open', () => conns.set(c.peer, c));
-      c.on('close', () => leaveMember(c.peer));
+    currentPeer.on('connection', c => {
+      if (peer !== currentPeer) { c.close(); return; }
+      c.on('data', d => { if (conns.get(c.peer) === c) handle(c.peer, d); });
+      c.on('open', () => { if (peer === currentPeer) conns.set(c.peer, c); });
+      c.on('close', () => { if (conns.get(c.peer) === c) leaveMember(c.peer); });
     });
   }
   function joinParty(name, code) {
     cleanup();
-    peer = new Peer();
-    peer.on('open', id => {
+    const currentPeer = peer = new Peer();
+    currentPeer.on('open', id => {
+      if (peer !== currentPeer) return;
       myId = id; myName = name;
-      hostConn = peer.connect('gamehub-party-' + code, { reliable: true });
-      hostConn.on('open', () => hostConn.send({ type: 'join', name }));
-      hostConn.on('data', onFromHost);
-      hostConn.on('close', () => { if (P) { cleanup(); toast('パーティが解散されました', 3500); } });
-      hostConn.on('error', () => showError('パーティに入れませんでした。コードを確かめてください'));
-      setTimeout(() => { if (!P && hostConn) showError('パーティが見つかりませんでした。コードを確かめてください'); }, 8000);
+      const connection = hostConn = currentPeer.connect('gamehub-party-' + code, { reliable: true });
+      connection.on('open', () => { if (hostConn === connection) send({ type: 'join', name }); });
+      connection.on('data', data => { if (hostConn === connection) onFromHost(data); });
+      connection.on('close', () => { if (hostConn === connection && P) { cleanup(); toast('パーティが解散されました', 3500); } });
+      connection.on('error', () => { if (hostConn === connection) showError('パーティに入れませんでした。コードを確かめてください'); });
+      setTimeout(() => { if (!P && hostConn === connection) showError('パーティが見つかりませんでした。コードを確かめてください'); }, 8000);
     });
-    peer.on('error', err => { if (!P) showError(err && err.type === 'peer-unavailable' ? 'パーティが見つかりませんでした。コードを確かめてください' : 'つながりませんでした'); });
+    currentPeer.on('error', err => { if (peer === currentPeer && !P) showError(err && err.type === 'peer-unavailable' ? 'パーティが見つかりませんでした。コードを確かめてください' : 'つながりませんでした'); });
   }
   function cleanup() {
     closePlay();
-    if (peer) { try { peer.destroy(); } catch (e) {} }
+    const previousPeer = peer;
     peer = null; hostConn = null; isHost = false; P = null; conns.clear(); proposals.length = 0;
+    if (previousPeer) { try { previousPeer.destroy(); } catch (e) {} }
     openedLaunch = exitedLaunch = null;
     renderAll();
   }
@@ -660,13 +662,20 @@
 
   // ホストが受け取ったメッセージ（自分の操作もここを通る）
   function handle(from, d) {
-    if (!isHost || !P || !d) return;
+    if (!isHost || !P || !d || d.protocolVersion !== GameHub.version) return;
+    const member = P.members.find(m => m.id === from);
     if (d.type === 'join') {
-      if (!P.members.some(m => m.id === from)) P.members.push({ id: from, name: String(d.name || 'ゲスト').slice(0, 12) });
+      if (member) return;
+      const name = String(d.name || 'ゲスト').slice(0, 12);
+      P.members.push({ id: from, name });
       if (P.phase === 'lobby') P.roles[from] = defaultRole(from);
-      toast(`${d.name}さんがパーティに入りました`);
+      if (P.launch && gameByHref(P.game).spectatorPolicy === 'public') P.launch.roles[from] = 'spec';
+      toast(`${name}さんがパーティに入りました`);
       broadcast();
-    } else if (d.type === 'propose') {
+      return;
+    }
+    if (!member) return;
+    if (d.type === 'propose') {
       const g = gameByHref(d.game);
       if (!g) return;
       for (let i = proposals.length - 1; i >= 0; i--) if (proposals[i].from === from) proposals.splice(i, 1);
@@ -675,29 +684,31 @@
     } else if (d.type === 'pick') {
       if (P.phase !== 'lobby') return;
       const target = d.who && from === P.hostId ? d.who : from;   // ホストはほかの人の役割も決められる
-      if (!P.members.some(m => m.id === target)) return;
+      if (!P.members.some(m => m.id === target) || !rolesOf(gameByHref(P.game)).some(role => role.id === d.role)) return;
       P.roles[target] = d.role;
       broadcast();
-    } else if (d.type === 'room') {
-      if (!P.launch || d.launch !== P.launch.id) return;
-      P.launch.code = String(d.id).split('-room-')[1];
+    } else if (d.type === 'roomReady') {
+      const game = gameByHref(P.game);
+      if (!game || !GameHub.acceptRoom(P, from, d, game)) return;
+      P.launch.code = d.id.slice((game.roomName || game.id).length + '-room-'.length);
       broadcast();
-    } else if (d.type === 'frame') {
-      if (!P.launch) return;
-      for (const m of P.members) if (P.launch.roles[m.id] === 'spec' && m.id !== from) sendTo(m.id, d);
-    } else if (d.type === 'resend') {
-      if (P.launch) sendTo(P.launch.gameHost, d);
+    } else if (d.type === 'publicView') {
+      const game = gameByHref(P.game);
+      const snapshot = game && GameHub.acceptPublicSnapshot(P, from, d, game);
+      if (!snapshot) return;
+      P.launch.publicView = snapshot;
+      broadcast();
     }
   }
-  // メンバーが受け取ったメッセージ（ホスト自身も）
   function onFromHost(d) {
-    if (!d) return;
-    if (d.type === 'state') {
-      P = d.P;
-      renderAll();
-      syncPlay();
-    } else if (d.type === 'frame') showFrame(d);
-    else if (d.type === 'resend') postToGame({ type: 'resend' });
+    if (!d || d.protocolVersion !== GameHub.version || d.type !== 'state') return;
+    if (!isHost && (!d.P || d.P.partyId !== hostConn.peer || !Number.isSafeInteger(d.P.revision) ||
+        (P && d.P.revision <= P.revision))) return;
+    const joined = !P;
+    P = d.P;
+    if (joined && !isHost) closeModal();
+    renderAll();
+    syncPlay();
   }
 
   // ---------- ホストの操作 ----------
@@ -705,107 +716,120 @@
     const g = gameByHref(P.game), rs = rolesOf(g);
     const counts = {};
     for (const k in P.roles) counts[P.roles[k]] = (counts[P.roles[k]] || 0) + 1;
-    const free = rs.find(r => r.id !== 'spec' && (counts[r.id] || 0) < r.max);
-    return free ? free.id : 'spec';
+    const free = rs.find(r => r.id !== 'wait' && r.id !== 'spec' && (counts[r.id] || 0) < r.max);
+    return free ? free.id : 'wait';
   }
   function selectGame(href) {
     if (!isHost) return;
-    P.game = href; P.phase = 'lobby'; P.roles = {}; P.launch = null;
+    P.game = href; P.phase = 'lobby'; P.roles = Object.create(null); P.launch = null;
     for (const m of P.members) P.roles[m.id] = defaultRole(m.id);
     for (let i = proposals.length - 1; i >= 0; i--) if (proposals[i].game === href) proposals.splice(i, 1);
     renderProposals();
     broadcast();
   }
   function problems() {
-    const g = gameByHref(P.game), rs = rolesOf(g), out = [];
-    for (const r of rs) {
-      const n = P.members.filter(m => P.roles[m.id] === r.id).length;
-      if (n < r.min) out.push(`${r.name}が${r.min - n}人足りません`);
-      if (n > r.max) out.push(`${r.name}は${r.max}人までです`);
-    }
-    return out;
+    return GameHub.seatProblems(rolesOf(gameByHref(P.game)), P.members, P.roles);
   }
   function startGame() {
-    if (!isHost || problems().length) return;
-    const g = gameByHref(P.game), duo = !!DUO[keyOf(g)];
-    const players = P.members.filter(m => P.roles[m.id] !== 'spec').map(m => m.id);
-    let gameHost = duo ? players.find(id => P.roles[id] === 'p0') : (players.includes(P.hostId) ? P.hostId : players[0]);
-    P.launch = { id: Date.now().toString(36), game: P.game, roles: { ...P.roles }, gameHost, code: null,
-      spectate: P.members.some(m => P.roles[m.id] === 'spec') };
+    if (!isHost || P.phase !== 'lobby' || problems().length) return;
+    const game = gameByHref(P.game);
+    const launchId = Date.now().toString(36) + '-' + (++launchSequence).toString(36);
+    const seats = P.members.filter(member => game.seatsByMode[game.partyMode].some(role => role.id === P.roles[member.id])).map(member =>
+      ({ id: member.id, role: P.roles[member.id], actor: 'human' }));
+    const config = GameHub.createLaunch(game, { mode: game.partyMode, launchId, seats });
+    const preferredHost = seats.find(seat => seat.role === 'p0') ||
+      seats.find(seat => seat.id === P.hostId) || seats[0];
+    P.launch = { id: launchId, config, roles: { ...P.roles },
+      gameHost: game.partyPolicy === 'legacy-room' ? preferredHost.id : null, code: null, publicView: null,
+      admission: game.spectatorPolicy === 'public' ? crypto.randomUUID() : null };
     P.phase = 'playing';
     broadcast();
   }
   function backToParty() { if (!isHost) return; P.phase = 'idle'; P.launch = null; P.game = null; broadcast(); }
 
   // ---------- 遊ぶ・観戦する画面 ----------
-  const frame = $('play-frame'), spec = $('spec-frame');
-  function postToGame(m) { try { frame.contentWindow.postMessage(Object.assign({ __gh: true }, m), '*'); } catch (e) {} }
+  const frame = $('play-frame');
+  function postToGame(launch, message) {
+    frame.contentWindow.postMessage(GameHub.frameMessage(launch.id, message), location.origin);
+  }
+  function isSpectator(launch) {
+    return launch.roles[myId] === 'spec' && catalog.get(launch.config.gameId).spectatorPolicy === 'public';
+  }
   function syncPlay() {
-    const L = P && P.phase === 'playing' ? P.launch : null;
-    if (!L) { closePlay(); return; }
-    if (L.id === exitedLaunch) return;
-    const g = gameByHref(L.game), role = L.roles[myId];
-    if (openedLaunch !== L.id) {
-      openedLaunch = L.id; sentCode = null; specReady = false;
+    const launch = P && P.phase === 'playing' ? P.launch : null;
+    if (!launch) { closePlay(); return; }
+    if (launch.id === exitedLaunch) return;
+    const game = catalog.get(launch.config.gameId);
+    const playing = GameHub.launchHasPlayer(launch, myId);
+    const spectating = isSpectator(launch);
+    if (openedLaunch !== launch.id) {
+      openedLaunch = launch.id;
+      frameReady = false;
+      sentCode = null;
+      sentPublic = null;
       $('play-layer').classList.add('show');
       document.body.style.overflow = 'hidden';
-      if (!role || role === 'spec') {
-        frame.style.display = 'none'; frame.src = 'about:blank';
-        spec.style.display = 'none'; $('spec-wait').style.display = '';
-        send({ type: 'resend' });
-      } else {
-        spec.style.display = 'none'; $('spec-wait').style.display = 'none';
-        frame.style.display = ''; frame.src = g.href + '?party=1&t=' + L.id;
-      }
+      $('play-wait').style.display = playing || spectating ? 'none' : '';
+      frame.style.display = playing || spectating ? '' : 'none';
+      if (playing || spectating) frame.src = game.href + '?party=1&t=' + encodeURIComponent(launch.id);
     }
-    // ゲームの部屋ができたら、入る人にコードを渡す
-    if (role && role !== 'spec' && L.code && sentCode !== L.code && L.gameHost !== myId) { sentCode = L.code; postToGame({ type: 'room', code: L.code }); }
+    if (playing && frameReady && launch.code && sentCode !== launch.code && launch.gameHost !== myId) {
+      sentCode = launch.code;
+      postToGame(launch, { type: 'room', code: launch.code });
+    }
+    if (spectating && frameReady && launch.publicView && sentPublic !== launch.publicView.sequence) {
+      sentPublic = launch.publicView.sequence;
+      postToGame(launch, { type: 'publicView', view: launch.publicView.view });
+    }
     renderPlayTop();
   }
   function closePlay() {
     $('play-layer').classList.remove('show');
     document.body.style.overflow = '';
-    if (frame.src && frame.src !== 'about:blank') frame.src = 'about:blank';
+    if (frame.hasAttribute('src')) frame.removeAttribute('src');
     openedLaunch = null;
+    frameReady = false;
+  }
+  function exitPlay() {
+    if (isHost) backToParty();
+    else { exitedLaunch = P.launch.id; closePlay(); renderBar(); }
   }
   function renderPlayTop() {
-    const L = P && P.launch; if (!L) return;
-    const g = gameByHref(L.game), role = L.roles[myId], rs = rolesOf(g);
-    const rname = !role || role === 'spec' ? '観戦中（' + nameOf(L.gameHost) + 'さんの画面）' : (rs.find(r => r.id === role) || {}).name;
-    $('play-status').innerHTML = `${g.icon} <b>${esc(g.title)}</b>　パーティ <b>${esc(P.code)}</b>　${esc(rname || '')}` +
-      (L.gameHost === myId && role !== 'spec' ? '　<span style="color:#ffd166">あなたがゲームの部屋を作ります。全員がそろったらゲームを開始してください</span>' : '');
-    const btns = $('play-buttons'); btns.innerHTML = '';
-    const b = (t, fn, cls = '') => { const x = document.createElement('button'); x.className = 'pbtn small ' + cls; x.textContent = t; x.onclick = fn; btns.appendChild(x); };
-    if (isHost) b('全員をパーティに戻す', backToParty, 'gold');
-    else b('パーティ画面へ', () => { exitedLaunch = L.id; closePlay(); toast('ホストがゲームを選ぶと、また一緒に遊べます'); });
+    const launch = P.launch;
+    const game = catalog.get(launch.config.gameId);
+    const role = rolesOf(game).find(role => role.id === launch.roles[myId]);
+    $('play-status').innerHTML = `${game.icon} <b>${esc(game.title)}</b>　パーティ <b>${esc(P.code)}</b>　${esc(role ? role.name : '待機')}` +
+      (launch.gameHost === myId ? '　<span style="color:#ffd166">あなたがゲームの部屋を作ります。全員がそろったらゲームを開始してください</span>' : '');
+    const btns = $('play-buttons');
+    btns.innerHTML = '';
+    const button = document.createElement('button');
+    button.className = 'pbtn small' + (isHost ? ' gold' : '');
+    button.textContent = isHost ? '全員をパーティに戻す' : 'パーティ画面へ';
+    button.onclick = exitPlay;
+    btns.appendChild(button);
   }
-  window.addEventListener('message', e => {
-    const d = e.data;
-    if (!d || !d.__gh || !P || !P.launch) return;
-    const L = P.launch;
-    if (e.source === frame.contentWindow) {
-      if (d.type === 'hello') postToGame({ type: 'init', name: myName, role: L.roles[myId], gameHost: L.gameHost === myId, code: L.code, mirror: L.spectate });
-      else if (d.type === 'room') { if (L.gameHost === myId) send({ type: 'room', id: d.id, launch: L.id }); }
-      else if (d.type === 'frame') send(d);
-      else if (d.type === 'exit') { if (isHost) backToParty(); else { exitedLaunch = L.id; closePlay(); } }
-    }
+  window.addEventListener('message', event => {
+    const launch = P && P.launch;
+    if (!launch || openedLaunch !== launch.id || (!GameHub.launchHasPlayer(launch, myId) && !isSpectator(launch)) ||
+        !GameHub.isFrameMessage(event, frame.contentWindow, location.origin, launch.id, ['ready', 'roomReady', 'publicView', 'exit'])) return;
+    const data = event.data;
+    if (data.type === 'ready') {
+      frameReady = true;
+      if (isSpectator(launch)) {
+        postToGame(launch, { type: 'init', role: 'spec' });
+        sentPublic = null;
+        syncPlay();
+        return;
+      }
+      sentCode = launch.code;
+      postToGame(launch, { type: 'init', name: myName, role: launch.roles[myId],
+        gameHost: launch.gameHost === myId, mode: launch.config.mode, code: launch.code, admission: launch.admission });
+    } else if (data.type === 'roomReady' && frameReady && launch.gameHost === myId) {
+      send({ type: 'roomReady', id: data.id, launchId: launch.id });
+    } else if (data.type === 'publicView' && frameReady && launch.gameHost === myId) {
+      send({ type: 'publicView', launchId: launch.id, sequence: data.sequence, view: data.view });
+    } else if (data.type === 'exit') exitPlay();
   });
-  function showFrame(d) {
-    if (!P || !P.launch || !$('play-layer').classList.contains('show')) return;
-    const doc = spec.contentDocument;
-    if (d.head) {
-      spec.style.display = ''; $('spec-wait').style.display = 'none';
-      const base = new URL(P.launch.game, location.href).href;
-      doc.open();
-      doc.write(`<!DOCTYPE html><html class="${esc(d.htmlClass || '')}"><head><meta charset="UTF-8"><base href="${esc(base)}">${d.head}
-        <style>body{pointer-events:none!important}*{animation:none!important;transition:none!important}</style></head><body class="${esc(d.bodyClass || '')}">${d.html}</body></html>`);
-      doc.close();
-      specReady = true;
-    } else if (specReady && doc && doc.body) {
-      doc.body.innerHTML = d.html;
-      doc.body.className = d.bodyClass || '';
-    } else send({ type: 'resend' });
-  }
 
   // ---------- 表示 ----------
   const bar = document.createElement('div');
@@ -824,7 +848,7 @@
     }
     const hostName = nameOf(P.hostId);
     const status = P.phase === 'lobby' ? `「${esc(gameByHref(P.game).title)}」の役割を決めています`
-      : P.phase === 'playing' ? `「${esc(gameByHref(P.launch.game).title)}」をプレイ中` : 'ゲームを選んでいます';
+      : P.phase === 'playing' ? `「${esc(catalog.get(P.launch.config.gameId).title)}」をプレイ中` : 'ゲームを選んでいます';
     bar.innerHTML = `<div id="party-panel">
       <span class="code">パーティ<b>${esc(P.code)}</b></span>
       <span class="members">${P.members.map(m => `<span class="mchip${m.id === myId ? ' me' : ''}">${m.id === P.hostId ? '👑 ' : ''}${esc(m.name)}</span>`).join('')}</span>
@@ -871,7 +895,7 @@
     const errs = problems();
     const roleBox = r => {
       const who = P.members.filter(m => P.roles[m.id] === r.id);
-      const lim = r.id === 'spec' ? '' : r.min === r.max ? `${r.max}人` : `${r.min}〜${r.max}人`;
+      const lim = r.id === 'wait' || r.id === 'spec' ? '' : r.min === r.max ? `${r.max}人` : `${r.min}〜${r.max}人`;
       return `<div class="role${mine === r.id ? ' mine' : ''}">
         <div class="rname">${esc(r.name)}<small>${lim}${r.note ? '・' + esc(r.note) : ''}</small></div>
         <div class="who">${who.map(m => `<span class="mchip${m.id === myId ? ' me' : ''}">${m.id === P.hostId ? '👑 ' : ''}${esc(m.name)}</span>`).join('') || '<span style="font-size:12px;color:#6b74a8">だれもいません</span>'}</div>
@@ -886,7 +910,7 @@
       <div class="roles">${rs.map(roleBox).join('')}</div>
       ${isHost ? '<p style="margin:14px 0 0">ホストはここでメンバーの役割を変えられます</p>' + assign : ''}
       <div class="perr">${errs.map(esc).join('　')}</div>
-      <div class="lobby-note">観戦する人には、ゲームの部屋を作る人の画面がそのまま映ります。ゲームによっては、開いたあとのゲーム内の画面でチームや人数の設定、開始の操作があります。</div>
+      <div class="lobby-note">${g.spectatorPolicy === 'public' ? '観戦者には公開されている盤面と手番が表示されます。' : 'このゲームは現在、観戦に対応していません。'}ゲームによっては、開いたあとのゲーム内の画面でチームや人数の設定、開始の操作があります。</div>
       <div class="row">${isHost ? `<button class="pbtn" id="lb-cancel">ゲームを選び直す</button><button class="pbtn gold" id="lb-start"${errs.length ? ' disabled' : ''}>ゲーム開始</button>` : '<span style="font-size:13px;color:#9aa3d6">ホストの開始を待っています…</span>'}</div>`;
     modal.classList.add('show');
     modal.querySelectorAll('[data-role]').forEach(b => b.onclick = () => send({ type: 'pick', role: b.dataset.role }));
