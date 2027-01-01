@@ -87,6 +87,14 @@
     font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif; }
   #hk-toast.show { opacity: 1; }
   .hk-btn:disabled { opacity: 0.4; cursor: default; }
+  /* 上のバー：狭い画面では、文字を折り返さずに、ボタンの列ごと次の行へ送る */
+  #topbar { flex-wrap: wrap; row-gap: 8px; }
+  #topbar h1, #topbar-right button, #topbar-right a { white-space: nowrap; }
+  #topbar-right { flex-wrap: wrap; }
+  @media (max-width: 480px) {
+    #topbar-right { gap: 6px; }
+    #topbar-right button, #topbar-right a { padding: 6px 9px; }
+  }
   @keyframes hk-fade { from { opacity: 0; } to { opacity: 1; } }
   @keyframes hk-rise { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: none; } }
   `;
