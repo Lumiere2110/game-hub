@@ -103,3 +103,20 @@ test('ルドー：選べるコマが1つなら自動で進み、一手戻るの�
     assert.ok(sent.length > 0);
   });
 });
+
+test('ルドー：重なったコマだけを小さくしてずらす（2D と 3D で同じ並べ方）', async () => {
+  const { layoutTokens, tokenSpot } = await import('../games/ludo/board.js');
+  const state = { active: [0, 2], tokens: [[0, 0, 5, -1], [0, 0, 0, 0], [26, 3, 56, 56], [-1, -1, -1, -1]] };
+  const items = layoutTokens(state);
+  assert.equal(items.length, 8, '遊んでいない色のコマは出さない');
+  for (const { seat, token, spot, shift, scale } of items) {
+    assert.deepEqual(spot, tokenSpot(seat, token, state.tokens[seat][token]));
+    const alone = (seat === 0 && token >= 2) || (seat === 2 && token === 1);
+    assert.equal(scale < 1, !alone, `席${seat} コマ${token}`);
+    assert.equal(shift.some(v => v !== 0), !alone);
+  }
+  // 赤の2つと黄の1つが同じマスに重なっている
+  const same = items.filter(item => String(item.spot) === '6.5,1.5');
+  assert.equal(same.length, 3);
+  assert.equal(new Set(same.map(item => String(item.shift))).size, 3);
+});

@@ -6,7 +6,8 @@ import { createRoom } from '../core/room.js';
 import { createOverlay, codeHtml, listenCopy } from '../core/overlay.js';
 import { rules, ranking, goalCount } from './rules.js';
 import { chooseAction } from './cpu.js';
-import { createView, animationTime, COLORS } from './view-dom.js';
+import { COLORS } from './board.js';
+import { createView, animationTime } from './view.js';
 
 const ROLL_MS = 1100, CPU_MOVE_MS = 1000, AUTO_MOVE_MS = 900;    // CPU が振る・動かすまで、人のコマが自動で動くまで
 const GUEST_SEATS = [2, 1, 3];        // 参加した人の席。2人なら向かい合わせになるように

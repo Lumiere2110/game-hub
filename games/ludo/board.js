@@ -3,6 +3,15 @@
 import { START, LAST_TRACK, FINISH, trackCell } from './rules.js';
 
 export const SIZE = 15;
+// 席の順の色
+export const COLORS = [
+  { name: '赤', hex: '#e5484d', light: '#f7b3b5' },
+  { name: '緑', hex: '#2fb36d', light: '#a6e3c2' },
+  { name: '黄', hex: '#eab300', light: '#f7e08a' },
+  { name: '青', hex: '#3e7bfa', light: '#b0c8fd' }
+];
+// さいころの目（3×3のどこに点を打つか）
+export const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 // 外側の道。赤のスタート (6,1) から時計回りに52マス。[始めの行, 始めの列, 行の向き, 列の向き, マスの数]
 export const TRACK = [
   [6, 1, 0, 1, 5], [5, 6, -1, 0, 6], [0, 7, 0, 1, 2], [1, 8, 1, 0, 5],
@@ -30,4 +39,21 @@ export function tokenSpot(seat, token, at) {
   if (at === FINISH) return FINISH_SPOT[seat];
   const [r, c] = at <= LAST_TRACK ? TRACK[trackCell(seat, at)] : HOME_COLUMN[seat][at - LAST_TRACK - 1];
   return [r + 0.5, c + 0.5];
+}
+// 遊んでいる色の、コマ全部の置き方。同じ場所に重なったコマは、小さくして少しずらす
+// [{ seat, token, spot: [行, 列], shift: [行のずれ, 列のずれ], scale }]
+export function layoutTokens(state) {
+  const places = new Map();
+  for (const seat of state.active) state.tokens[seat].forEach((at, token) => {
+    const spot = tokenSpot(seat, token, at), key = String(spot);
+    if (!places.has(key)) places.set(key, []);
+    places.get(key).push({ seat, token, spot });
+  });
+  return [...places.values()].flatMap(list => list.map((item, i) => {
+    const n = list.length;
+    if (n === 1) return { ...item, shift: [0, 0], scale: 1 };
+    if (n === 2) return { ...item, shift: [0, i ? 0.2 : -0.2], scale: 0.78 };
+    const angle = -Math.PI / 2 + i * 2 * Math.PI / n;
+    return { ...item, shift: [Math.sin(angle) * 0.24, Math.cos(angle) * 0.24], scale: 0.62 };
+  }));
 }
