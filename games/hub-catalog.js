@@ -45,6 +45,8 @@
   };
   const onlineCpu = new Set(['coyote', 'daifugo', 'janken', 'ludo', 'sevens', 'uno']);
 
+  const boardGames = new Set(['gomoku', 'go', 'chess', 'shogi', 'gungi']);
+
   function othelloPublicSnapshot(view) {
     if (!view || ![1, 2].includes(view.turn) || !Array.isArray(view.board) ||
         view.board.length !== 8 || ![...view.board].every(row => Array.isArray(row) && row.length === 8 &&
@@ -57,6 +59,7 @@
     return { ...card, id, seatsByMode: definitions[id], partyMode: id === 'breakout' ? 'local' : 'online',
       partyPolicy: id === 'breakout' ? 'independent' : 'legacy-room', onlineCpu: onlineCpu.has(id),
       ...(id === 'othello' ? { roomName: 'othello3', publicSnapshot: othelloPublicSnapshot } : {}),
+      ...(boardGames.has(id) ? { roomName: id + '2', publicSnapshot: BoardPublic[id] } : {}),
       ...(id === 'uno' ? { roomName: 'uno2', publicSnapshot: UnoPublic.validate } : {}),
       ...(id === 'daifugo' || id === 'sevens' ?
         { roomName: id + '2', publicSnapshot: ClassicCardPublic[id].validate } : {}) };

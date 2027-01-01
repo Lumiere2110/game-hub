@@ -528,6 +528,7 @@ function showOverlay(title, text, buttons, extraHtml) {
 function hideOverlay() { overlay.classList.remove('show'); }
 
 function showModeSelect() {
+  if (isHost() && link.ready) link.send({ type: 'leave' });     // 参加した側がやめたことは link.leave が伝える
   stopGame();
   link.leave();
   mode = null;
@@ -612,17 +613,17 @@ function showRoomCode(code) {
     });
   });
 }
+function onOpponentLeft() {
+  stopGame();
+  link.close();
+  showOverlay('相手が切断しました', '相手が対戦を終了しました', [
+    { label: 'モード選択に戻る', primary: true, onClick: showModeSelect }
+  ]);
+}
 // ホストに届いたもの
 function onGuestMessage(data) {
   if (!engine) return;
-  if (data.type === 'leave') {
-    stopGame();
-    link.close();
-    showOverlay('相手が切断しました', '相手が対戦を終了しました', [
-      { label: 'モード選択に戻る', primary: true, onClick: showModeSelect }
-    ]);
-    return;
-  }
+  if (data.type === 'leave') { onOpponentLeft(); return; }
   if (HubUndo.handle(data, WHITE)) return;
   if (data.type === 'action') {
     if (!playing || data.matchId !== gameNumber || data.baseRevision !== snapshot.revision ||
@@ -669,7 +670,9 @@ function showJoinError(text) {
 }
 // 参加した側に届いたもの
 function onHostMessage(data) {
-  if (!engine || HubUndo.handle(data)) return;
+  if (!engine) return;
+  if (data.type === 'leave') { onOpponentLeft(); return; }
+  if (HubUndo.handle(data)) return;
   if (data.type !== 'snapshot' || !Number.isSafeInteger(data.revision) || data.revision < lastRevision) return;
   lastRevision = data.revision;
   gameNumber = data.matchId;

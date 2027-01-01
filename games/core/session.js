@@ -12,7 +12,7 @@
 // ---------- ゲームを計算する側（CPU戦・同じ画面・オンラインのホスト） ----------
 //   players     … 席ごとの担当。'me'＝この端末の人、'cpu'＝CPU、'guest'＝通信相手
 //                 例：{ 1: 'me', 2: 'cpu' }。同じ画面で遊ぶなら両方 'me'
-//   chooseAction… CPU の手を選ぶ関数（cpu.js）
+//   chooseAction… CPU の手を選ぶ関数（cpu.js）。時間がかかるなら Promise を返してもよい
 //   cpuDelay    … CPU が打つまでの待ち時間（ミリ秒）
 //   pauseAfter  … 出来事を見せるのに必要な時間を返す関数。CPU はその分だけ待ってから打つ
 //   sendToGuest … 通信相手へ送る関数（オンラインのときだけ）
@@ -24,7 +24,8 @@ export function createSession({
 }) {
   let state = null;
   let cpuTimer = null;
-  const seats = Object.keys(players).map(Number);
+  let cpuJob = 0;               // CPU に考えてもらった回数。古い答えが後から届いても使わないための番号
+  const seats = Object.keys(players).map(key => /^\d+$/.test(key) ? Number(key) : key);   // 席は 1・2 か 's'・'g' など
   const mySeats = seats.filter(s => players[s] === 'me');
   const guestSeat = seats.find(s => players[s] === 'guest');
 
@@ -43,7 +44,7 @@ export function createSession({
 
   // 状態が変わったら、相手とこの画面に知らせて、CPU の番なら手を予約する
   function publish(events) {
-    clearTimeout(cpuTimer);
+    cancelCpu();
     sendGuest(events);
     // 同じ画面で2人が遊ぶときは、手番の人から見た内容を出す
     const seat = mySeats.includes(state.turn) ? state.turn : mySeats[0];
@@ -52,9 +53,12 @@ export function createSession({
     onUpdate(updateFor(seat, events));
   }
 
+  function cancelCpu() { clearTimeout(cpuTimer); cpuJob++; }
   function playCpu() {
-    const seat = state.turn;
-    commit(seat, chooseAction(rules.viewFor(state, seat)));
+    const seat = state.turn, job = cpuJob;
+    const answer = chooseAction(rules.viewFor(state, seat));
+    if (answer && answer.then) answer.then(action => { if (job === cpuJob) commit(seat, action); });
+    else commit(seat, answer);
   }
 
   // 操作を1つ進める。できない操作なら何も変えずに false を返す
@@ -83,7 +87,7 @@ export function createSession({
     // 一手戻るで、前の状態に戻す
     restore(oldState) { state = oldState; publish([]); },
     // 終わりにする（予約した CPU の手も取り消す）
-    stop() { clearTimeout(cpuTimer); }
+    stop() { cancelCpu(); }
   };
 }
 

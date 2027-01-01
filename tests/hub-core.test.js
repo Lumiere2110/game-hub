@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import '../games/hub-core.js';
 import '../games/uno-public.js';
 import '../games/classic-card-public.js';
+import '../games/board-public.js';
 
 const hub = globalThis.GameHub;
 const root = join(import.meta.dirname, '..');
@@ -14,16 +15,17 @@ const index = readFileSync(join(root, 'index.html'), 'utf8');
 const scripts = [...index.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]);
 const catalogScript = readFileSync(join(root, 'games/hub-catalog.js'), 'utf8');
 const cards = scripts.find(script => script.includes('const catalog =')).split('  const categories')[0];
-const catalog = vm.runInNewContext(catalogScript + cards + '\ncatalog', { GameHub: { ...hub }, UnoPublic: globalThis.UnoPublic, ClassicCardPublic: globalThis.ClassicCardPublic });
+const catalog = vm.runInNewContext(catalogScript + cards + '\ncatalog', { GameHub: { ...hub }, UnoPublic: globalThis.UnoPublic, ClassicCardPublic: globalThis.ClassicCardPublic, BoardPublic: globalThis.BoardPublic });
 
 test('all game pages keep their canonical URL and registered party mode', () => {
   const pages = readdirSync(join(root, 'games')).filter(name => name.endsWith('.html')).sort();
   assert.deepEqual(Array.from(catalog.games, game => game.id + '.html').sort(), pages);
   for (const game of catalog.games) {
     assert.equal(catalog.byHref(game.href), game);
-    assert.equal(game.spectatorPolicy, ['othello', 'uno', 'daifugo', 'sevens'].includes(game.id) ? 'public' : 'disabled');
+    assert.equal(game.spectatorPolicy, ['othello', 'gomoku', 'go', 'chess', 'shogi', 'gungi', 'uno', 'daifugo', 'sevens'].includes(game.id) ? 'public' : 'disabled');
     const page = readFileSync(join(root, game.href), 'utf8');
-    assert.equal(page.includes('HubParty.register'), game.partyPolicy === 'legacy-room');
+    // 盤ゲーム5本は、共通の組み立て役（core/duel.js）が登録する
+    assert.equal(page.includes('HubParty.register') || page.includes('createDuel('), game.partyPolicy === 'legacy-room');
   }
   assert.equal(catalog.get('breakout').partyMode, 'local');
   assert.throws(() => hub.createCatalog([catalog.games[0], catalog.games[0]]), /duplicate/);
