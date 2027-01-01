@@ -1,21 +1,13 @@
-// オセロの 2D 画面（HTML の要素で描く）。ルールは知らず、渡された内容を見せるだけ。
-// 3D の画面を作るときも、同じ show() と onAction を持つファイルを用意すれば差し替えられる。
-import { EMPTY, BLACK, WHITE, countDiscs } from './rules.js';
+// オセロの 2D の盤（HTML の要素で描く）。ルールは知らず、渡された内容を見せるだけ。
+// 3D の盤（view-3d.js）も同じ show() と onAction を持つので、差し替えて使える。
+import { EMPTY, BLACK, WHITE } from './rules.js';
 
-const PASS_BANNER_MS = 2000;    // 「パスしました」を出しておく時間
 const FLIP_HALF_MS = 160;       // 石が返る動きの半分の時間
 
-// onAction(action)：置けるマスがクリックされたときに呼ばれる
-export function createView({ onAction }) {
-  const $ = id => document.getElementById(id);
-  const boardEl = $('board'), passBanner = $('pass-banner');
-  const card = { [BLACK]: $('card-black'), [WHITE]: $('card-white') };
-  const name = { [BLACK]: $('name-black'), [WHITE]: $('name-white') };
-  const score = { [BLACK]: $('score-black'), [WHITE]: $('score-white') };
+// boardEl：盤を入れる要素　　onAction(action)：置けるマスがクリックされたときに呼ばれる
+export function createView2d({ boardEl, onAction }) {
   const colorClass = { [BLACK]: 'black', [WHITE]: 'white' };
-
   let actions = [];             // 今クリックできる操作
-  let bannerTimer = null;
 
   // マスを 8×8 個作る。discs には、そのマスにある石の要素を入れる
   const cells = [], discs = [];
@@ -72,35 +64,14 @@ export function createView({ onAction }) {
     boardEl.classList.toggle('disabled', actions.length === 0);
   }
 
-  function showPass(seat) {
-    passBanner.textContent = (seat === BLACK ? '黒' : '白') + 'はパスしました';
-    passBanner.classList.add('show');
-    clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(hidePass, PASS_BANNER_MS);
-  }
-  function hidePass() { passBanner.classList.remove('show'); }
-
   return {
-    // 画面を今の内容に合わせる。
-    //   view / events / actions … 進行役の update と同じ
-    //   names   … 席ごとの名前 { 1: '黒(あなた)', 2: '白(CPU)' }
-    //   playing … 対戦中なら true（手番の人の枠を光らせる）
-    show({ view, events, actions: nextActions, names, playing }) {
+    // 盤を今の内容に合わせる。view / events / actions は進行役の update と同じ
+    show({ view, events, actions: nextActions }) {
       actions = nextActions;
       const animate = events.length > 0;      // 何か起きたときだけ動きをつける
       for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) drawDisc(r, c, view.board[r][c], animate);
       drawHints();
-
-      const { black, white } = countDiscs(view.board);
-      score[BLACK].textContent = black;
-      score[WHITE].textContent = white;
-      for (const seat of [BLACK, WHITE]) {
-        name[seat].textContent = names[seat];
-        card[seat].classList.toggle('active', playing && view.turn === seat);
-      }
-      const pass = events.find(e => e.type === 'pass');
-      if (pass) showPass(pass.seat);
     },
-    hidePass
+    setVisible(visible) { boardEl.hidden = !visible; }
   };
 }
