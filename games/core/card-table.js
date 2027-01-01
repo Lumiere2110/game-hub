@@ -19,10 +19,9 @@
 import { createSession, createGuestSession } from './session.js';
 import { createRoom } from './room.js';
 import { esc } from './html.js';
-import { createOverlay } from './overlay.js';
+import { createOverlay, NAME_LENGTH } from './overlay.js';
 
 const MAX_PLAYERS = 6;
-const NAME_LENGTH = 8;
 
 export function createCardTable({
   id, title, tagline, rules, chooseAction, cpuDelay, pauseAfter, cpuChoices,
@@ -147,26 +146,10 @@ export function createCardTable({
   // 計算するのは部屋を作った人（ホスト）だけ。参加した人は操作を送り、届いた結果を見せる。
   function showOnlineMenu() {
     room.close();
-    let savedName = '';
-    try { savedName = localStorage.getItem('cardgame-name') || ''; } catch (e) {}
-    showOverlay('オンライン対戦', '各自の端末で参加します（2〜6人、足りない分はCPU）。まず名前を入力してください', [
-      { label: '部屋を作る（ホスト）', primary: true, onClick: () => withName(hostRoom) },
-      { label: '戻る', onClick: showModeSelect }
-    ], `<input id="name-input" maxlength="${NAME_LENGTH}" placeholder="なまえ" autocomplete="off" value="${esc(savedName)}" />
-        <div class="row"><input id="code-input" maxlength="1" placeholder="コード" autocomplete="off" />
-        <button id="join-btn" class="choice">部屋に入る</button></div>`);
-    const join = () => withName(name => {
-      const code = $('code-input').value.trim().toUpperCase();
-      if (code) joinRoom(name, code); else $('code-input').focus();
+    overlay.askName({
+      title: 'オンライン対戦', text: '各自の端末で参加します（2〜6人、足りない分はCPU）。まず名前を入力してください',
+      onHost: hostRoom, onJoin: joinRoom, onBack: showModeSelect
     });
-    $('join-btn').addEventListener('click', join);
-    $('code-input').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
-  }
-  function withName(next) {
-    const input = $('name-input'), name = input.value.trim();
-    if (!name) { input.focus(); input.placeholder = '名前を入力してください'; return; }
-    try { localStorage.setItem('cardgame-name', name); } catch (e) {}
-    next(name);
   }
   function showError(text) {
     showOverlay('接続エラー', text, [

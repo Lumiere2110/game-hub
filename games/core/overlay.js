@@ -1,6 +1,10 @@
 // 画面の上に重ねるお知らせ（メニュー・結果・接続中など）。中身はゲームごとに渡す。
 // ページには #overlay と、その中の #overlay-title / -text / -extra / -buttons が必要。
+import { esc } from './html.js';
+
 const $ = id => document.getElementById(id);
+export const NAME_LENGTH = 8;            // 名前の長さの上限
+const NAME_KEY = 'cardgame-name';        // 名前を覚えておく場所。どのゲームでも同じ名前を使う
 
 export function createOverlay() {
   const overlay = {
@@ -35,6 +39,30 @@ export function createOverlay() {
       ], '<input id="code-input" maxlength="1" placeholder="例: A" autocomplete="off" />');
       $('code-input').focus();
       $('code-input').addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+    },
+
+    // 名前を入れてもらい、部屋を作るか、コードを入れて入るかを選んでもらう画面（3人以上のゲーム用）
+    askName({ title, text, onHost, onJoin, onBack }) {
+      let saved = '';
+      try { saved = localStorage.getItem(NAME_KEY) || ''; } catch (e) {}
+      const withName = next => {
+        const input = $('name-input'), name = input.value.trim();
+        if (!name) { input.focus(); input.placeholder = '名前を入力してください'; return; }
+        try { localStorage.setItem(NAME_KEY, name); } catch (e) {}
+        next(name);
+      };
+      const join = () => withName(name => {
+        const code = $('code-input').value.trim().toUpperCase();
+        if (code) onJoin(name, code); else $('code-input').focus();
+      });
+      overlay.show(title, text, [
+        { label: '部屋を作る（ホスト）', primary: true, onClick: () => withName(onHost) },
+        { label: '戻る', onClick: onBack }
+      ], `<input id="name-input" maxlength="${NAME_LENGTH}" placeholder="なまえ" autocomplete="off" value="${esc(saved)}" style="width:200px" />
+        <div class="row"><input id="code-input" maxlength="1" placeholder="コード" autocomplete="off" />
+        <button id="join-btn" class="choice">部屋に入る</button></div>`);
+      $('join-btn').addEventListener('click', join);
+      $('code-input').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
     }
   };
   return overlay;

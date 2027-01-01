@@ -25,7 +25,7 @@ test('all game pages keep their canonical URL and registered party mode', () => 
     assert.equal(game.spectatorPolicy, ['othello', 'gomoku', 'go', 'chess', 'shogi', 'gungi', 'uno', 'daifugo', 'sevens'].includes(game.id) ? 'public' : 'disabled');
     const page = readFileSync(join(root, game.href), 'utf8');
     // ルールと画面を分けたゲームは、組み立て役（core/duel.js や speed/game.js など）が登録する
-    assert.equal(/HubParty\.register|create(Duel|CardTable|FallingDuel|SpeedGame|LudoGame)\(/.test(page), game.partyPolicy === 'legacy-room');
+    assert.equal(/HubParty\.register|create(Duel|CardTable|PartyTable|FallingDuel|SpeedGame|LudoGame)\(/.test(page), game.partyPolicy === 'legacy-room');
   }
   assert.equal(catalog.get('breakout').partyMode, 'local');
   assert.throws(() => hub.createCatalog([catalog.games[0], catalog.games[0]]), /duplicate/);
