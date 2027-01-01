@@ -1,5 +1,5 @@
 // 落ちものパズルの組み立て役。テトリスとぷよぷよで同じものを使う。
-// メニュー・キー操作・結果・オンラインを受け持ち、選ばれたモードに合わせて ルール・CPU・通信・画面 をつなぐ。
+// メニュー・操作（キーと画面のボタン）・結果・オンラインを受け持ち、選ばれたモードに合わせて ルール・CPU・通信・画面 をつなぐ。
 //   進行役 … falling-session.js   通信 … net.js
 //
 // 設定の中身（ゲームごとの違いはこれだけ）：
@@ -13,6 +13,7 @@
 import { createFallingSession } from './falling-session.js';
 import { createNet } from './net.js';
 import { createOverlay, codeHtml, listenCopy } from './overlay.js';
+import { createTouchPad } from './touch-pad.js';
 
 // モードごとの、席 1 の担当と、2つの盤につける名前
 const MODES = {
@@ -41,6 +42,9 @@ export function createFallingDuel({ id, title, rules, chooseAction, cpuStepMs, c
     opponentLeft = false;
     const { players, names } = MODES[mode];
     $('panel-b').classList.toggle('hidden', players.length < 2);
+    $('arena').dataset.mode = mode;
+    $('touch-pads').classList.add('show');
+    $('pad-b').classList.toggle('hidden', mode !== 'local');
     $('name-a').textContent = names[0];
     if (names[1]) $('name-b').textContent = names[1];
     $('hint-text').textContent = hints[mode] || hints.battle;
@@ -93,12 +97,20 @@ export function createFallingDuel({ id, title, rules, chooseAction, cpuStepMs, c
     session.act(seat, sets[seat][e.code]);
   });
 
+  // 画面のボタン。同じ画面で2人のときは、席ごとに1組ずつ使う
+  ['pad-a', 'pad-b'].forEach((name, seat) => createTouchPad({
+    container: $(name), actions: Object.values(keys),
+    onAction: action => { if (playing) session.act(seat, action); }
+  }));
+
   // ---------- メニュー ----------
   function showModeSelect() {
     net.close();
     stopGame();
     $('panel-b').classList.add('hidden');
     $('hint-text').textContent = '';
+    $('touch-pads').classList.remove('show');
+    delete $('arena').dataset.mode;
     overlay.show(title, 'ソロプレイか対戦か選んでください', [
       { label: 'ソロプレイ', primary: true, onClick: () => startGame('solo') },
       { label: '対戦', primary: true, onClick: showBattleMenu },
@@ -109,7 +121,7 @@ export function createFallingDuel({ id, title, rules, chooseAction, cpuStepMs, c
     overlay.show('対戦', '対戦相手を選んでください', [
       { label: 'CPU戦', primary: true, onClick: () => startGame('cpu') },
       { label: 'ローカル対戦（同じ画面）', primary: true, onClick: () => startGame('local') },
-      { label: 'オンライン対戦（別のPC）', primary: true, onClick: showOnlineMenu },
+      { label: 'オンライン対戦（別の端末）', primary: true, onClick: showOnlineMenu },
       { label: 'ルール説明', onClick: () => HubKit.showRules() },
       { label: '戻る', onClick: showModeSelect }
     ]);
@@ -120,7 +132,7 @@ export function createFallingDuel({ id, title, rules, chooseAction, cpuStepMs, c
   const cancel = { label: 'キャンセル', onClick: showModeSelect };
   function showOnlineMenu() {
     net.close();
-    overlay.show('オンライン対戦', 'インターネット経由で別のパソコンの人と対戦できます', [
+    overlay.show('オンライン対戦', 'インターネット経由で別の端末の人と対戦できます', [
       { label: '部屋を作る（ホスト）', primary: true, onClick: hostRoom },
       { label: '部屋に入る（参加）', primary: true, onClick: askCode },
       { label: '戻る', onClick: showBattleMenu }

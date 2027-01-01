@@ -1,0 +1,43 @@
+/* 落ちものパズル（テトリス・ぷよぷよ）のスマホ対応。画面の操作ボタンと、狭い画面での盤の並べ方 */
+
+/* ---------- 操作ボタン（touch-pad.js） ---------- */
+#touch-pads { display: none; }
+@media (pointer: coarse) {
+  #touch-pads.show { display: flex; gap: 12px; width: 100%; max-width: 440px; }
+  #hint-text { display: none; }          /* キーの説明の代わりにボタンが出る */
+}
+.touch-pad { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; touch-action: none; }
+.touch-pad.hidden { display: none; }
+.touch-pad button {
+  height: 54px; padding: 0 2px; border: 1px solid #4a5496; border-radius: 12px; background: #1d2450; color: #eef0ff;
+  font-family: inherit; font-size: 12px; font-weight: 700; line-height: 1.3; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.touch-pad button[aria-label="回転"], .touch-pad button[data-action="left"],
+.touch-pad button[data-action="soft"], .touch-pad button[data-action="right"] { font-size: 24px; }
+.touch-pad button.pressed { background: #4a5cf0; }
+/* 同じ画面で2人のときは、ボタンが小さいので文字も小さくする */
+#arena[data-mode="local"] ~ #touch-pads button { padding: 0; }
+#arena[data-mode="local"] ~ #touch-pads button[data-action="hold"],
+#arena[data-mode="local"] ~ #touch-pads button[data-action="hard"] { font-size: 11px; }
+/* ホールドがないゲームでは、回転のボタンが2つ分の幅になる */
+.touch-pad button[data-action="rotate"]:first-child { grid-column: span 2; }
+
+/* ---------- 狭い画面 ---------- */
+@media (max-width: 600px) {
+  #arena { gap: 10px; }
+  .panel { flex: none; max-width: none; }
+  .board-row { gap: 6px; }
+  /* 盤は、幅の半分近くまで。ただし操作ボタンまで1画面に入る高さにする */
+  #board-a { width: clamp(120px, calc((100svh - 290px) / 2), 46vw); }
+  /* 相手の盤は小さく見せる（CPU・オンライン） */
+  #board-b { width: 24vw; }
+  #panel-b .side-info { display: none; }
+  #panel-b .panel-head { flex-direction: column; align-items: flex-start; }
+  #panel-b .panel-stats { text-align: left; }
+  /* 同じ画面で2人のときは、同じ大きさで並べる */
+  #arena[data-mode="local"] .tboard, #arena[data-mode="local"] .pboard { width: calc(50vw - 84px); }
+  #arena[data-mode="local"] #panel-b .side-info { display: flex; }
+  #arena[data-mode="local"] #panel-b .panel-head { flex-direction: row; align-items: center; }
+  #arena[data-mode="local"] #panel-b .panel-stats { text-align: right; }
+  #overlay { padding: 12px; gap: 10px; }
+}

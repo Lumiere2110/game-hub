@@ -40,7 +40,7 @@
   #back-btn:hover, #hub-link:hover { border-color: #6ea8ff; color: #eef0ff; }
   #topbar-right { display: flex; gap: 8px; }
 
-  #arena { display: flex; justify-content: center; gap: 24px; width: 100%; }
+  #arena { position: relative; display: flex; justify-content: center; gap: 24px; width: 100%; }
   .panel { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 1; max-width: 320px; }
   .panel.hidden { display: none; }
   .panel-head { display: flex; justify-content: space-between; width: 100%; align-items: center; }
@@ -89,6 +89,10 @@
     gap: 16px; background: rgba(5,7,15,0.9); border-radius: 10px; text-align: center; padding: 24px; z-index: 5;
   }
   #overlay.show { display: flex; }
+  /* 内容が盤より高いときに上端が切れないよう、centerではなくautoマージンで中央寄せ */
+  #overlay { justify-content: flex-start; overflow-y: auto; }
+  #overlay > :first-child { margin-top: auto; }
+  #overlay > :last-child { margin-bottom: auto; }
   #overlay h2 { margin: 0; font-size: 24px; color: #ffe066; text-shadow: 0 0 14px rgba(255,224,102,0.6); }
   #overlay p { margin: 0; font-size: 14px; color: #b9c2f0; white-space: pre-line; }
   #overlay-buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
@@ -114,6 +118,7 @@
   }
   #code-input:focus { outline: none; border-color: #6ea8ff; }
 </style>
+<link rel="stylesheet" href="core/falling-touch.css">
 </head>
 <body>
   <div id="wrap">
@@ -152,15 +157,17 @@
           </div>
         </div>
       </div>
-    </div>
-
-    <div id="overlay-area" style="position:relative; width:100%;">
       <div id="overlay">
         <h2 id="overlay-title">ぷよぷよ</h2>
         <p id="overlay-text">モードを選んでください</p>
         <div id="overlay-extra"></div>
         <div id="overlay-buttons"></div>
       </div>
+    </div>
+
+    <div id="touch-pads">
+      <div class="touch-pad" id="pad-a"></div>
+      <div class="touch-pad" id="pad-b"></div>
     </div>
     <div id="hint-text"></div>
   </div>
@@ -214,6 +221,8 @@ createFallingDuel({
   </ul>
   <h3>操作（1人・CPU戦・オンライン）</h3>
   <p>← → 移動 ／ ↓ ソフトドロップ ／ ↑ 回転 ／ Space ハードドロップ（一気に落とす）</p>
+  <h3>操作（スマホ・タブレット）</h3>
+  <p>盤の下のボタンで動かします。← → ↓ は押し続けると続けて動きます。同じ画面で2人のときは、ボタンが2組出ます。</p>
   <h3>操作（同じ画面で2人）</h3>
   <p>左の人：A D 移動 ／ S ソフトドロップ ／ W 回転 ／ F ハードドロップ<br>
      右の人：← → 移動 ／ ↓ ソフトドロップ ／ ↑ 回転 ／ Enter ハードドロップ</p>`
