@@ -2,104 +2,140 @@
 
 - **対象リポジトリ**: `https://github.com/Lumiere2110/game-hub`
 - **検証ブランチ**: `poc/3d-25d-gomoku`
-- **試験実装パス**: `experiments/gomoku-3d-poc/`（既存ファイルは一切変更・上書きなし）
-- **試験対象ゲーム**: 五目並べ（15×15 盤面）
+- **試験実装パス**: `experiments/gomoku-3d-poc/`（既存ゲーム・`main` ブランチは未変更）
+- **採用方針**: **Three.js（WebGL 3D）を主方式、CSS 2.5D を代替フォールバック方式**
+- **共通インターフェース仕様案**: [`RENDERER_ADAPTER_SPEC.md`](./RENDERER_ADAPTER_SPEC.md)
 
 ---
 
-## 1. 既存リポジトリ（HTML / CSS / JS）構成の調査結果
+## 1. 既存リポジトリ構成および並行設計との整合ポイント
 
-既存 `game-hub` の全 27 ゲームおよび `index.html`、`games/common.js` を調査した結果、以下の設計特性が確認された。
+既存 `game-hub`（`index.html`, `games/*.html`, `games/common.js`）および並行検討中の共通基盤設計（`origin/design/shared-runtime-contract-v1:docs/shared-runtime-v1.md`、`games/core/session.js`）を確認した。
 
-1. **ビルドレス・単一静的HTML構成**
-   - `package.json` やバンドラーを持たず、`index.html` と `games/*.html` を直接配信する純粋な静的サイト構成。
-   - 外部ライブラリ依存は `PeerJS`（`https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js`）のみ。
-2. **ボードゲームの描画方式**
-   - 既存ボードゲーム（`gomoku.html`, `go.html`, `othello.html`, `chess.html`, `shogi.html`, `gungi.html`, `ludo.html`）はいずれも CSS Grid（DOM）による 2D 描画。`<canvas>` を採用しているのは `breakout.html`（2D Context）のみ。
-   - 既存 `games/gomoku.html` は 15×15 の `.cell` に `click` イベントを付与しており、`:hover` のみによるヒント表示のためタッチ端末での誤タップ防止・照準補助が未実装。
-3. **共通基盤 `games/common.js` との結合ポイント（重要）**
-   - **`HubKit`**: `#topbar-right` に「ルール説明」ボタンを自動挿入し、`#overlay` の開閉・勝敗テキストを `MutationObserver` で監視して紙吹雪やシェイク演出を自動発火する。
-   - **`HubUndo`**: ゲーム状態を `JSON.stringify(adapter.get())` でスナップショット保存し、`set()` + `refresh()` で復元する。ロジック状態が DOM/3D シーンから分離されていれば描画方式を問わず動作する。
-   - **`HubParty`（観戦ミラーリング機能）**: ホストの画面を `500ms` 周期で DOM クローン送信する。`<canvas>` 要素は `src.toDataURL('image/jpeg', 0.6)` で静止画へ変換される（`games/common.js` L540-548）。
-     - **WebGL における注意点**: Three.js の `WebGLRenderer` は既定値 `preserveDrawingBuffer: false` のため、そのままでは観戦画面へ **真っ黒な画像** が送信される。`preserveDrawingBuffer: true` を明示設定することで `HubParty` 観戦中継との互換性を確保できる。
+1. **ビルドレス・単一静的サイト構成**: `package.json` のテスト用途を除きフロントエンドビルドは未導入。Three.js も ES Modules CDN（`three@0.170.0`、複数 CDN フォールバック）で無ビルド運用が可能。
+2. **既存 `games/common.js` との結合点**:
+   - `HubKit`（ルール説明ボタン・オーバーレイ勝敗演出）と `HubUndo`（状態 JSON スナップショット復元）は、ゲーム状態をレンダラーから分離すれば描画方式を問わず完全互換。
+   - **現行 `HubParty` 観戦ミラーリング**: `common.js`（L540-548）が `500ms` 周期の非同期タイマーで `canvas.toDataURL('image/jpeg', 0.6)` を呼ぶため、WebGL では `preserveDrawingBuffer: true` が必須（後述の §4.4 で実測実証）。
+3. **並行設計（Table Shell / 共通ゲーム実行基盤）との統合性**:
+   - Codex 設計の `docs/shared-runtime-v1.md`（`GameAdapterV1` / `publicView()` による安全な観戦）および `games/core/session.js` の `{ view, events, actions, result }` 単方向データフローへそのまま接続できる **`BoardRendererAdapter` 契約** を策定・PoC 実装した。
+   - Gemini 設計の Table Shell からは、ステージコンテナ管理・設定伝達（`setOptions`）・フォールバック通知受信（`onStatusChange`）・テレメトリ取得（`getMetrics`）のみで疎結合に統合できる。
 
 ---
 
 ## 2. 試験実装の構成（独立 PoC）
 
-既存ゲームを上書きせず、`experiments/gomoku-3d-poc/` 配下に描画層を差し替え可能なアダプタ構造で試験実装を構築した。
-
 | ファイル | 役割 |
 |---|---|
-| `experiments/gomoku-3d-poc/gomoku-core.js` | 既存 `games/gomoku.html` と同等の盤面ロジック・勝敗判定・AI・合法手算出（描画非依存のモデル層） |
-| `experiments/gomoku-3d-poc/renderer-three.js` | **Three.js（WebGL 3D）固定カメラレンダラー**（`three@0.170.0` ESM を CDN ロード、失敗時は自動フォールバック） |
-| `experiments/gomoku-3d-poc/renderer-css25d.js` | **CSS 2.5D 固定カメラレンダラー**（外部依存ゼロ、`perspective` + `rotateX` + `preserve-3d` + SVG 罫線） |
-| `experiments/gomoku-3d-poc/index.html` | リアルタイム方式切替・カメラ角度切替・合法手表示切替・タッチ操作切替・40手連続配置ベンチマークを備えた検証アプリ（`../../games/common.js` 連携済み） |
+| `experiments/gomoku-3d-poc/gomoku-core.js` | 既存 `games/gomoku.html` と同等の盤面ロジック・AI・合法手算出（描画非依存のモデル層） |
+| `experiments/gomoku-3d-poc/renderer-adapter.js` | `createResilientRenderer`（Three.js 主方式／WebGL 非対応・Context Lost 時の CSS 2.5D 自動フォールバック統合窓口） |
+| `experiments/gomoku-3d-poc/renderer-three.js` | Three.js（WebGL 3D）レンダラー（静止石 `InstancedMesh` 化・オンデマンド描画・`preserveDrawingBuffer` 切替・`BoardRendererAdapter` 準拠） |
+| `experiments/gomoku-3d-poc/renderer-css25d.js` | CSS 2.5D 代替レンダラー（外部依存ゼロ・`BoardRendererAdapter` 準拠） |
+| `experiments/gomoku-3d-poc/index.html` | Phase 1/2 全項目の実機比較・ベンチマーク・フォールバック試験アプリ（`common.js` 統合済み） |
+| `experiments/gomoku-3d-poc/RENDERER_ADAPTER_SPEC.md` | Table Shell / 共通ゲーム実行基盤と統合可能な共通 Renderer Adapter インターフェース仕様案 |
 
 ---
 
-## 3. 技術比較評価：Three.js（WebGL 3D） vs CSS 2.5D
+## 3. Phase 1 比較評価：Three.js（3D）vs CSS 2.5D
 
-### 3.1 総合比較マトリクス
-
-| 評価軸 | Three.js（WebGL 3D） | CSS 2.5D（HTML/CSS 3D Transform） |
-|---|---|---|
-| **立体表現・質感** | **◎ 非常に高い** — 真の3D形状（両凸碁石・木盤の側面・縁台・脚）、PBR反射、ソフトシャドウ（`PCFSoftShadowMap`）、着地波紋 | **○ 良好（擬似立体）** — 盤の傾き・前面厚み・多層 `box-shadow` とグラデーションで十分な立体感。ただし真横からの視点や動的影は表現不可 |
-| **固定カメラ制御** | **◎ 厳密** — バウンディングボックス8頂点からアスペクト比別に距離を解析計算でき、どんな画面比率でも見切れゼロ | **○ 実用十分** — `perspective` と `rotateX` の組合せで簡易実装可能。ただし傾きが大きい（45°超）と奥のマスが極端に狭くなり誤タップが増えやすい |
-| **動作性能（実測）** | **◎ 極めて安定** — 40手連続アニメーション時もフレーム時間 P95 `5.10ms` / 最大 `5.70ms`、DOMノード `1` | **○ 通常操作は軽快** — 通常時は高FPSだが、連続アニメーション時の P95 `10.00ms`（Three.js の約2倍）、DOMノード `1,048` |
-| **モバイル負荷・省電力** | **△ 設計配慮が必要** — 常時 `rAF` 描画はバッテリー消費増。本番ではオンデマンド描画（操作・アニメ中のみ更新）が推奨 | **◎ 省電力** — 静止時はブラウザ合成層がキャッシュされ GPU/CPU 消費が極小 |
-| **拡張性（他ゲーム展開）** | **◎ 非常に高い** — チェスの立体駒、将棋の傾斜駒、**軍議の3段積み重ね**、オセロの物理反転、ルドーの3Dダイスまで統一基盤で表現可能 | **△ 限定的** — 囲碁・五目並べ・オセロのような平面＋薄型駒には好適だが、複雑な3Dモデルや多段スタック・ダイス回転は実装が破綻しやすい |
-| **既存コード互換性** | **○ 注意点あり** — ESM（HTTP配信必須、`file://` 直開き不可）、外部CDN依存増加、`HubParty` 向けに `preserveDrawingBuffer: true` が必須 | **◎ 非常に高い** — 外部依存ゼロ、既存DOM設計・`common.js`・`HubParty` のDOMミラーリングと完全互換、`file://` でも動作可能（クラシックJS化時） |
-| **保守・学習コスト** | **△ 中〜高** — シーン管理・ライティング・リソース `dispose()`・WebGL コンテキスト喪失対策が必要 | **◎ 低い** — 既存の HTML/CSS スキルセットのみで保守可能 |
-
-### 3.2 実測ベンチマーク結果（ブラウザ検証）
-
-同一の40手連続アニメーション配置シーケンス（55ms間隔）を両エンジンで実行し、計測した値は以下の通り。
+### 3.1 40手連続配置ベンチマーク（Phase 1 実測）
 
 | 計測項目 | Three.js（WebGL 3D） | CSS 2.5D（DOM） |
 |---|---|---|
 | 40手連続配置 所要時間 | `2,566 ms` | `2,596 ms` |
 | 平均フレーム時間 | **`4.99 ms`** | `5.49 ms` |
-| P95 フレーム時間 | **`5.10 ms`** | `10.00 ms` |
-| 最大フレーム時間 | **`5.70 ms`** | `10.10 ms` |
-| ステージ内 DOM ノード数 | **`1`**（`<canvas>` のみ） | `1,048`（15×15 交点＋SVG＋補助要素） |
-| DrawCalls / 三角形数（40石時点） | `97` / `46,378 △` | DOM コンポジタ合成 |
-| モバイル表示 (`390×844`) 横溢れ | **なし**（描画領域 `372×395`） | **なし**（描画領域 `372×395`） |
-| コンソールエラー | **0 件** | **0 件** |
+| P95 / 最大フレーム時間 | **`5.10 ms` / `5.70 ms`** | `10.00 ms` / `10.10 ms` |
+| ステージ内 DOM ノード数 | **`1`**（`<canvas>` のみ） | `1,048` |
+| デスクトップ (`1280×900`) / モバイル (`390×844`) | 横溢れ・見切れなし、エラー 0 | 横溢れ・見切れなし、エラー 0 |
 
-> **Three.js 最適化余地の発見**:
-> 今回の検証実装では合法手マーカー（最大225個）に `InstancedMesh` を適用し **1 DrawCall** に抑えたが、盤上の石は個別 `Mesh`（石本体＋接地影＝1石あたり 2 DrawCalls）としたため、40石で `97 DrawCalls` まで増加した（満盤 225 石では約 460 DrawCalls になる）。
-> 本番導入時に「着地済みの静止石」を `InstancedMesh` 化（黒石1・白石1・接地影1）すれば、満盤時でも **15 DrawCalls 未満** に削減でき、低スペック端末でも安定 60fps を維持できる。
+### 3.2 特性比較まとめ
+
+| 評価軸 | Three.js（主方式） | CSS 2.5D（代替方式） |
+|---|---|---|
+| 立体表現・質感 | ◎ 真の3D盤面・両凸碁石・実時間ソフトシャドウ・波紋演出 | ○ 傾斜盤＋前面厚み＋SVG罫線＋多層シャドウで擬似立体を実現 |
+| 拡張性（他ゲーム展開） | ◎ チェス・将棋・**軍議（3段積み）**・オセロ反転・ルドー3Dダイスまで共通基盤化可能 | △ 平面系ボード（五目並べ・囲碁・オセロ）向き。多段積みや3Dモデルには不向き |
+| 既存互換性 | ○ ESM（HTTP配信必須）・CDN依存・現行観戦時は `preserveDrawingBuffer: true` が必須 | ◎ 外部依存ゼロ・DOMミラーリング完全互換・WebGL不可環境の確実な受け皿 |
 
 ---
 
-## 4. 検証項目チェックリスト（五目並べ）
+## 4. Phase 2 最適化・フォールバック・観戦互換性 検証結果（実測）
 
-| 検証項目 | Three.js 3D | CSS 2.5D | 検証結果・所見 |
+すべて同一デスクトップブラウザ環境（`1280×960`、コンソールエラー 0 件）で A/B 比較計測を実施した。
+
+### 4.1 静止した駒の `InstancedMesh` 化による描画性能改善
+
+- **実装方式**: 落下アニメーション中の石（通常 1〜数個）のみ一時 `Mesh` で描画し、着地完了と同時に **黒石用 / 白石用 / 接地影用の 3 つの `InstancedMesh`** へ自動統合。合法手マーカー（最大 225 点）も 1 つの `InstancedMesh` に集約。
+- **高負荷テスト結果（総石数 180 石：事前静止 140 石 + 連続アニメ 40 石）**:
+
+| 方式 | 静止後 DrawCalls | 三角形数 | 平均 / P95 / 最大フレーム時間 | DOM ノード数 |
+|---|---:|---:|---:|---:|
+| 個別 Mesh（比較対象） | `375` | `173,858` | `5.00 / 5.10 / 5.20 ms` | `1` |
+| **`InstancedMesh`（最適化後）** | **`18`（95.2% 削減）** | `173,858` | `5.00 / 5.10 / 5.40 ms` | `1` |
+
+- **評価**: 180 石時点の DrawCalls を **`375 → 18`（約 20.8 分の 1）** へ削減。デスクトップ GPU ではリフレッシュ上限に張り付くためフレーム時間差は小さいが、CPU 側の DrawCall 発行コストが支配的になる **スマートフォン・低スペック端末でのフレーム落ち防止に極めて有効**。
+
+### 4.2 オンデマンド描画による静止時の負荷軽減
+
+- **実装方式**: 操作・盤面更新・リサイズ・アニメーション中のみ `requestAnimationFrame` を稼働し、アニメーションキューが空になった時点で `rAF` を完全停止するスケジューラを実装。
+- **静止 2 秒間の実描画回数計測結果**:
+
+| 描画モード | 静止 2 秒間の実描画回数 | 秒間描画回数 | 効果 |
+|---|---:|---:|---|
+| 連続 `rAF` ループ（比較対象） | `400 回` / `2,000 ms` | `200.0 renders/sec` | 静止中も毎フレーム GPU 描画継続 |
+| **オンデマンド描画（採用）** | **`0 回`** / `2,002 ms` | **`0.0 renders/sec`** | **静止時 GPU 描画負荷を 100% 削減** |
+
+- **評価**: ボードゲームは思考時間（静止状態）がプレイ時間の大半を占めるため、オンデマンド描画はモバイル端末のバッテリー消費・発熱対策として必須級の効果がある。
+
+### 4.3 WebGL 利用不可／Context Lost 時の CSS 2.5D 自動切り替え
+
+`createResilientRenderer` を通じて以下 3 パターンを検証し、いずれも **エラー 0 件・盤面状態完全保持** で自動切替を確認した。
+
+| 検証ケース | 発火契機 | 切替結果 | 状態保持 |
 |---|---|---|---|
-| **1. 立体的な盤面と駒** | 実装・確認済 | 実装・確認済 | Three.js は木目・側面・縁台・脚・両凸碁石・実時間影を実現。CSS 2.5D は木目グラデーション・前面厚み・SVG罫線・多層シャドウ碁石で視覚的一貫性を確保。 |
-| **2. 固定カメラ** | 実装・確認済 | 実装・確認済 | 標準／ローアングル／ハイアングルの3種の固定視点を検証。オービット操作を排したことで盤面クリック・タッチ操作と競合せず直感的。 |
-| **3. マウス・タッチによる操作** | 実装・確認済 | 実装・確認済 | `PointerEvent` で統一実装。Three.js は `Raycaster` による盤面平面交差＋スナップ、CSS 2.5D は `elementFromPoint`。タッチ時は指の影を避ける **スライド照準（上方向オフセット＋離して確定）** と即時タップを切替可能。 |
-| **4. 駒の配置アニメーション** | 実装・確認済 | 実装・確認済 | 上空からの加速落下 → 着地バウンス（微細スカッシュ）→ 盤面の着地波紋リングを両方式で実装。`prefers-reduced-motion` にも対応。 |
-| **5. 合法手の視覚的表示** | 実装・確認済 | 実装・確認済 | 「周囲候補」「全合法手（最大225点）」「ホバーのみ」の3モードを実装。Three.js は `InstancedMesh` で 225 点同時表示でも負荷増なし。 |
-| **6. 画面サイズへの対応** | 実装・確認済 | 実装・確認済 | `ResizeObserver` 連動。デスクトップ (`1280×900`)・モバイル縦画面 (`390×844`) ともに横スクロール・盤面見切れなしで自動フレーミングを確認。 |
-| **7. 既存 `common.js` 連携** | 実装・確認済 | 実装・確認済 | `HubKit.onRules`（ルール説明ボタン自動配置）、`HubUndo.setup`（一手戻る＋同意ダイアログ）が描画切替を跨いで正常動作。 |
+| **起動時 WebGL 不可** | `?simulateWebGLUnavailable=1` で初期起動 | 起動直後から `CSS 2.5D (代替DOM)` へ自動切替＋バナー＆トースト通知 | 正常（操作可能） |
+| **対局中 WebGL 不可** | 180 石配置状態で `simulateWebGLUnavailableFallback()` 実行 | `Three.js` → `CSS 2.5D` へ即時切替 | **180 石（黒90・白90）完全保持** |
+| **対局中 Context Lost** | 180 石配置状態で `WEBGL_lose_context` により `webglcontextlost` 発生 | 喪失検知 → `CSS 2.5D` へ自動退避 | **180 石（黒90・白90）完全保持** |
+
+### 4.4 `preserveDrawingBuffer` の有無による性能差と観戦機能への影響
+
+現行 `games/common.js`（`HubParty`）の観戦ミラーリングを再現し、描画完了後に非同期タイマー（`setTimeout 120ms`）から `canvas.toDataURL('image/jpeg', 0.6)` を実行して非黒画素率を解析した。
+
+| 設定 | 180石ベンチ 平均 / P95 / 最大 | 非同期 `toDataURL` JPEG容量 | 非黒画素率 | 現行 `HubParty` 観戦への影響 |
+|---|---:|---:|---:|---|
+| **`preserveDrawingBuffer: true`** | `5.00 / 5.10 / 5.40 ms` | `63 KB` | **`50.1%`** | ✅ 盤面と石が正常にキャプチャ可能 |
+| **`preserveDrawingBuffer: false`** | `4.99 / 5.10 / 5.20 ms` | `5 KB` | **`0.0%`** | ❌ クリア済みバッファを読み **真っ黒画像** になる |
+
+- **性能差と設計判断**:
+  - デスクトップ環境でのフレーム時間差は `0.01 ms` 程度の誤差範囲だが、モバイルのタイルベース GPU ではスワップ時の帯域コピーコストが発生し得る。
+  - **移行期（現行 `HubParty` 互換が必要な間）**: `preserveDrawingBuffer: true` を既定とする。
+  - **新観戦方式移行後（Codex `docs/shared-runtime-v1.md` §6 の `publicView()` 配信）**: 観戦者端末で `adapter.renderSpectator(publicView, events)` を描画する方式に切り替えることで、`canvas.toDataURL()` 自体が不要になり **`preserveDrawingBuffer: false` へ移行可能**（PoC 内の「観戦ビュー」ボタンで `renderSpectator` の読み取り専用表示も確認済み）。
 
 ---
 
-## 5. 結論と導入推奨方針
+## 5. 共通 Renderer Adapter インターフェース案（要約）
 
-### 推奨アーキテクチャ：**Renderer Adapter パターン + 用途別ハイブリッド採用**
+詳細は [`RENDERER_ADAPTER_SPEC.md`](./RENDERER_ADAPTER_SPEC.md) に定義した。
 
-1. **共通インターフェースによるロジックと描画の分離（最優先）**
-   - 本検証で実証した通り、`gomoku-core.js`（ゲーム状態・AI・通信・`HubUndo`）とレンダラー（`init / syncBoard / placePieceAnimated / setLegalMoves / setLastMove / highlightWin / resize / dispose`）を分離することで、既存ゲーム資産を壊さずに 3D / 2.5D 化できる。
-2. **技術選定の推奨**
-   - **ボードゲーム全体の共通3D基盤を構築する場合 → `Three.js` を第一候補（CSS 2.5D を自動フォールバック）**
-     - 理由：`game-hub` には五目並べ・囲碁だけでなく、**チェス・将棋・軍議（3段積み）・ルドー（立体ダイス）・オセロ（反転）** が揃っており、今後の横展開では Three.js の拡張性が圧倒的に優位。
-     - 必須対策：
-       1. 静止駒の `InstancedMesh` 化（DrawCall 削減）
-       2. オンデマンドレンダリング（静止時は `rAF` 停止し省電力化）
-       3. `preserveDrawingBuffer: true`（`HubParty` 観戦中継の黒画面防止）
-       4. WebGL 非対応／CDN 障害時の CSS 2.5D フォールバック
-   - **既存ゲームを最小コスト・外部依存ゼロで立体化する場合 → `CSS 2.5D` が最適**
-     - 理由：五目並べ・囲碁・オセロのような平面ボード系であれば、CDN 追加なし・`HubParty` 完全互換・低保守コストで高い視覚改善効果を得られる。
+- **Table Shell（Gemini 設計）との接続面**:
+  - `mount(container, context)` / `resize(rect)` / `setOptions(partial)` / `setVisible(bool)` / `dispose()`
+  - 描画層はステージ枠の内部のみを所有し、HUD・オーバーレイ・設定 UI には関与しない。
+  - フォールバックや Context Lost は `onStatusChange` で Shell へ通知。
+- **共通ゲーム実行基盤（Codex 設計）との接続面**:
+  - `render({ view, events, actions, result, meta })` で `games/core/session.js` および `GameAdapterV1` の更新をそのまま受け取る。
+  - `renderSpectator(publicView, events)` により観戦者の読み取り専用描画をネイティブサポート。
+  - ユーザー入力は `onAction(action)` のみで返し、盤面ロジック・手番権威・Undo 履歴を持たない。
+
+---
+
+## 6. 未検証項目・未解決事項の整理
+
+本 PoC（デスクトップ仮想ブラウザ中心）では以下が未検証・要継続検討として残っている。本番適用前（または次フェーズ）に確認が必要。
+
+| 分類 | 未検証・未解決事項 | リスク | 推奨検証方法 |
+|---|---|---|---|
+| **実機タッチ操作** | iOS Safari / Android Chrome 実機での 15×15 交点タップ精度、スライド照準の上方向オフセット量（現在 `28px`）の操作感、`touch-action: none` とブラウザ戻るスワイプ／引っ張り更新の競合 | **高** | 実機スマホ（360〜430px幅）でのユーザビリティテスト＋オフセット量チューニング |
+| **実環境 `HubParty` 観戦** | 実際の `index.html` パーティ画面（iframe + PeerJS 通信）経由での 500ms ミラーリング帯域負荷・画質、および将来の `publicView()` 観戦経路での統合動作 | **中** | 2端末（PC＋スマホ）での実 PeerJS パーティ観戦テスト、新ランタイム統合時の E2E テスト |
+| **実モバイル GPU 負荷・省電力** | 低〜中スペック Android / iOS 端末での `InstancedMesh` 実測 FPS、1024px シャドウマップ負荷、`preserveDrawingBuffer: true` によるメモリ帯域影響、発熱 | **中** | 実機での Chrome DevTools / Safari Web Inspector プロファイリング（必要に応じて品質ティア導入） |
+| **実環境 Context Lost / 復帰** | モバイルブラウザのバックグラウンド遷移→復帰時に発生する実 GPU コンテキスト喪失と `webglcontextrestored` 復帰挙動（現在は `css25d` へ片道退避） | **中** | 実機でのアプリ切替・メモリ圧迫テスト、復帰時に Three.js へ戻すか CSS 2.5D のまま維持するかの方針決定 |
+| **CDN 障害・オフライン環境** | `unpkg.com` と `jsdelivr.net` の両方が遮断された環境でのフォールバック所要時間（タイムアウト待ち時間）と、Three.js のリポジトリ内セルフホスト要否 | **低〜中** | ネットワーク遮断時のフォールバック時間計測、およびセルフホスト（`vendor/`）採否の合意 |
+| **他ゲーム種別への拡張検証** | 軍議（3段積み駒の視認性・選択 UI）、チェス／将棋（立体駒の傾き・持ち駒領域の配置）、オセロ（反転アニメ）、ルドー（3Dダイス）で `BoardRendererAdapter` に不足するイベント・UI 契約がないか | **中** | Table Shell・共通実行基盤との合同レビュー後に、代表 2 ゲーム（平面系＋立体/積み重ね系）で契約検証 |
+| **五目並べ UI 細部** | 高密度盤面（15×15）での着地効果音（Web Audio）有無、色覚多様性に配慮した合法手・最終手マーカーのコントラスト調整 | **低** | Table Shell のデザインガイドライン確定後に合わせて調整 |
