@@ -1,0 +1,110 @@
+// 進行役：1回の対戦を進める係。どのゲームでも、どのモードでも同じものを使う。
+//
+//   操作（クリック・CPU・通信） → 進行役 → ルール（rules.js） → 新しい状態と出来事 → 画面
+//
+// 画面のことは何も知らない。何か変わるたびに onUpdate(update) を呼ぶだけ。
+// update の中身：
+//   view    … この端末に見せてよい状態（rules.viewFor の結果）
+//   events  … 今起きたことの一覧（演出に使う）。画面を描き直すだけのときは空
+//   actions … この端末の人が今できる操作。自分の番でなければ空
+//   result  … 勝敗。まだ続くなら null
+
+// ---------- ゲームを計算する側（CPU戦・同じ画面・オンラインのホスト） ----------
+//   players     … 席ごとの担当。'me'＝この端末の人、'cpu'＝CPU、'guest'＝通信相手
+//                 例：{ 1: 'me', 2: 'cpu' }。同じ画面で遊ぶなら両方 'me'
+//   chooseAction… CPU の手を選ぶ関数（cpu.js）
+//   cpuDelay    … CPU が打つまでの待ち時間（ミリ秒）
+//   pauseAfter  … 出来事を見せるのに必要な時間を返す関数。CPU はその分だけ待ってから打つ
+//   sendToGuest … 通信相手へ送る関数（オンラインのときだけ）
+//   undo        … 一手戻るの記録係（common.js の HubUndo）。before と after を呼ぶ
+export function createSession({
+  rules, players, onUpdate,
+  chooseAction = null, cpuDelay = 0, pauseAfter = () => 0,
+  sendToGuest = null, undo = null
+}) {
+  let state = null;
+  let cpuTimer = null;
+  const seats = Object.keys(players).map(Number);
+  const mySeats = seats.filter(s => players[s] === 'me');
+  const guestSeat = seats.find(s => players[s] === 'guest');
+
+  // その席に見せる内容をまとめる
+  function updateFor(seat, events) {
+    return {
+      view: rules.viewFor(state, seat),
+      events,
+      actions: rules.result(state) ? [] : rules.legalActions(state, seat),
+      result: rules.result(state)
+    };
+  }
+  function sendGuest(events) {
+    if (sendToGuest) sendToGuest({ type: 'update', ...updateFor(guestSeat, events) });
+  }
+
+  // 状態が変わったら、相手とこの画面に知らせて、CPU の番なら手を予約する
+  function publish(events) {
+    clearTimeout(cpuTimer);
+    sendGuest(events);
+    // 同じ画面で2人が遊ぶときは、手番の人から見た内容を出す
+    const seat = mySeats.includes(state.turn) ? state.turn : mySeats[0];
+    const wait = pauseAfter(events) + cpuDelay;
+    if (!rules.result(state) && players[state.turn] === 'cpu') cpuTimer = setTimeout(playCpu, wait);
+    onUpdate(updateFor(seat, events));
+  }
+
+  function playCpu() {
+    const seat = state.turn;
+    commit(seat, chooseAction(rules.viewFor(state, seat)));
+  }
+
+  // 操作を1つ進める。できない操作なら何も変えずに false を返す
+  function commit(seat, action) {
+    const done = rules.apply(state, seat, action);
+    if (done.error) return false;
+    if (undo) undo.before(seat);      // 進める前の状態を記録
+    state = done.state;
+    if (undo) undo.after(true);
+    publish(done.events);
+    return true;
+  }
+
+  return {
+    // 新しい対戦を始める
+    start() { state = rules.setup(); publish([]); },
+    // この端末の人が操作したとき
+    act(action) { return players[state.turn] === 'me' && commit(state.turn, action); },
+    // 通信相手から操作が届いたとき。席は届いた内容ではなく接続で決めるので、他人の番には打てない
+    receive(action) {
+      const ok = commit(guestSeat, action);
+      if (!ok) sendGuest([]);         // 断ったときは今の状態を送り直して、相手の画面を合わせる
+      return ok;
+    },
+    getState() { return state; },
+    // 一手戻るで、前の状態に戻す
+    restore(oldState) { state = oldState; publish([]); },
+    // 終わりにする（予約した CPU の手も取り消す）
+    stop() { clearTimeout(cpuTimer); }
+  };
+}
+
+// ---------- 参加する側（オンラインのゲスト） ----------
+// 自分では計算しない。操作をホストへ送り、届いた結果を画面に出すだけ
+export function createGuestSession({ send, onUpdate }) {
+  let latest = null;
+  return {
+    act(action) {
+      if (!latest || latest.actions.length === 0) return false;
+      // 返事が来るまでは、続けて操作できないようにする（返事を上書きしないよう、送る前にする）
+      latest = { ...latest, events: [], actions: [] };
+      onUpdate(latest);
+      send({ type: 'action', action });
+      return true;
+    },
+    // ホストから { type: 'update' } が届いたとき
+    receiveUpdate({ view, events, actions, result }) {
+      latest = { view, events, actions, result };
+      onUpdate(latest);
+    },
+    stop() { latest = null; }
+  };
+}
