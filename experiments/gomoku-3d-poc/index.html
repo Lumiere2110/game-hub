@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>五目並べ 3D / 2.5D 描画システム技術検証（Phase 2）</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    min-height: 100%;
+    background: radial-gradient(circle at 50% 0%, #1b2140 0%, #0a0c1a 70%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    color: #eef0ff;
+    overflow-x: hidden;
+    padding: 14px 0 28px;
+  }
+  #wrap {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    width: 780px;
+    max-width: 96vw;
+  }
+  #topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .title-block { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    letter-spacing: 2px;
+    font-weight: 600;
+    color: #9fb4ff;
+    text-shadow: 0 0 12px rgba(120,150,255,0.6);
+  }
+  .poc-badge {
+    font-size: 11px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    color: #ffe066;
+    background: rgba(255,224,102,0.12);
+    border: 1px solid rgba(255,224,102,0.38);
+  }
+  #topbar-right { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .nav-btn {
+    background: transparent;
+    border: 1px solid #3a4278;
+    color: #b9c2f0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .nav-btn:hover { border-color: #6ea8ff; color: #eef0ff; }
+
+  /* 検証コントロールパネル */
+  #poc-controls {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.035);
+    border: 1px solid #2a3160;
+  }
+  .ctrl-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ctrl-label { font-size: 11px; color: #8c96c9; margin-right: 2px; }
+  .seg {
+    display: inline-flex;
+    background: rgba(8,10,24,0.75);
+    border: 1px solid #2f386e;
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    border: none;
+    background: transparent;
+    color: #9aa3d6;
+    font-size: 11px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .seg button.active {
+    background: linear-gradient(180deg, #5a6bff, #3444c4);
+    color: #fff;
+    box-shadow: 0 2px 10px rgba(60,80,255,0.45);
+  }
+  .ctrl-select {
+    background: rgba(8,10,24,0.85);
+    border: 1px solid #3a4278;
+    color: #dfe4ff;
+    font-size: 11px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .action-pill {
+    background: rgba(110,168,255,0.14);
+    border: 1px solid #4e7ae6;
+    color: #d7e6ff;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 11px;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+  .action-pill:hover { background: rgba(110,168,255,0.26); color: #fff; }
+  .action-pill.warn { border-color: #e6a84e; background: rgba(230,168,78,0.14); color: #ffe6b8; }
+  .action-pill.active { background: #3444c4; border-color: #88a4ff; color: #fff; }
+  .action-pill:disabled { opacity: 0.45; cursor: default; }
+
+  #status-banner {
+    width: 100%;
+    display: none;
+    font-size: 12px;
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: rgba(255, 196, 86, 0.14);
+    border: 1px solid rgba(255, 196, 86, 0.45);
+    color: #ffe5a8;
+  }
+  #status-banner.show { display: block; }
+
+  #hud { display: flex; justify-content: space-between; align-items: stretch; width: 100%; gap: 10px; }
+  .player-card {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid #2a3160;
+    transition: box-shadow 0.2s, border-color 0.2s;
+  }
+  .player-card.active { border-color: #6ea8ff; box-shadow: 0 0 14px rgba(110,168,255,0.45); }
+  .swatch { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; }
+  .swatch.black { background: radial-gradient(circle at 35% 30%, #666, #000); }
+  .swatch.white { background: radial-gradient(circle at 35% 30%, #fff, #ccc); }
+  .player-info { display: flex; flex-direction: column; line-height: 1.3; }
+  .player-name { font-size: 12px; color: #c7cef5; font-weight: 600; }
+  .player-sub { font-size: 11px; color: #8791c4; }
+
+  #board-area {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 13;
+    min-height: 340px;
+    max-height: 68vh;
+    border-radius: 14px;
+    background: radial-gradient(circle at 50% 42%, rgba(44,54,104,0.45) 0%, rgba(10,12,26,0.92) 78%);
+    border: 1px solid #2a3160;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.45), inset 0 0 40px rgba(80,100,220,0.12);
+    overflow: hidden;
+  }
+  #stage-mount { position: absolute; inset: 0; }
+  #coord-pill, #engine-pill {
+    position: absolute;
+    top: 10px;
+    z-index: 3;
+    background: rgba(10,12,26,0.82);
+    border: 1px solid #3a4278;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 11px;
+    pointer-events: none;
+  }
+  #coord-pill { left: 10px; color: #c9d2ff; }
+  #engine-pill { right: 10px; color: #ffe066; }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    background: rgba(5,7,15,0.84);
+    border-radius: 14px;
+    text-align: center;
+    padding: 22px;
+    z-index: 6;
+  }
+  #overlay.show { display: flex; }
+  #overlay h2 { margin: 0; font-size: 22px; color: #ffe066; text-shadow: 0 0 14px rgba(255,224,102,0.6); }
+  #overlay p { margin: 0; font-size: 13px; color: #b9c2f0; max-width: 480px; line-height: 1.6; }
+  #overlay-buttons { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  button.choice {
+    background: linear-gradient(180deg, #5a6bff, #3444c4);
+    color: #fff;
+    border: none;
+    padding: 10px 22px;
+    font-size: 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(60,80,255,0.5);
+  }
+  button.choice.secondary { background: transparent; border: 1px solid #6ea8ff; box-shadow: none; }
+
+  #metrics-bar {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid #2a3160;
+    font-size: 11px;
+  }
+  .metric-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(8,10,24,0.55);
+  }
+  .metric-k { color: #848ec4; font-size: 10px; }
+  .metric-v { color: #eef0ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  #verify-log {
+    width: 100%;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 12px;
+    color: #b7ebff;
+    background: rgba(78,122,230,0.12);
+    border: 1px solid rgba(110,168,255,0.32);
+    border-radius: 10px;
+    padding: 10px 12px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+  }
+  #verify-log.show { display: flex; }
+  #capture-preview {
+    max-width: 240px;
+    border-radius: 8px;
+    border: 1px solid #4e7ae6;
+    display: none;
+  }
+  #hint-text { font-size: 11px; color: #7c86c2; text-align: center; line-height: 1.5; }
+
+  @media (max-width: 600px) {
+    h1 { font-size: 17px; letter-spacing: 1px; }
+    #board-area { aspect-ratio: 1 / 1.06; min-height: 310px; }
+  }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <div id="topbar">
+      <div class="title-block">
+        <h1>五目並べ</h1>
+        <span class="poc-badge">Phase 2 技術検証 PoC（Three.js 主 / CSS 2.5D 代替）</span>
+      </div>
+      <div id="topbar-right">
+        <button id="back-btn" class="nav-btn">モード選択</button>
+        <a class="nav-btn" href="../../games/gomoku.html">既存2D版</a>
+        <a id="hub-link" class="nav-btn" href="../../index.html">← ハブへ</a>
+      </div>
+    </div>
+
+    <div id="poc-controls" aria-label="描画検証設定">
+      <div class="ctrl-row">
+        <div class="ctrl-group">
+          <span class="ctrl-label">方式</span>
+          <div class="seg" role="group">
+            <button id="btn-eng-three" class="active">Three.js 3D</button>
+            <button id="btn-eng-css">CSS 2.5D</button>
+          </div>
+        </div>
+        <div class="ctrl-group">
+          <span class="ctrl-label">静止石</span>
+          <div class="seg" role="group">
+            <button id="btn-inst-on" class="active">InstancedMesh</button>
+            <button id="btn-inst-off">個別Mesh</button>
+          </div>
+        </div>
+        <div class="ctrl-group">
+          <span class="ctrl-label">描画</span>
+          <div class="seg" role="group">
+            <button id="btn-rm-ondemand" class="active">オンデマンド</button>
+            <button id="btn-rm-cont">連続rAF</button>
+          </div>
+        </div>
+        <div class="ctrl-group">
+          <span class="ctrl-label">DrawingBuffer</span>
+          <div class="seg" role="group">
+            <button id="btn-pdb-on" class="active">ON</button>
+            <button id="btn-pdb-off">OFF</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ctrl-row">
+        <div class="ctrl-group">
+          <span class="ctrl-label">カメラ</span>
+          <select id="sel-camera" class="ctrl-select">
+            <option value="standard" selected>標準（固定）</option>
+            <option value="low">ローアングル</option>
+            <option value="high">ハイアングル</option>
+          </select>
+          <span class="ctrl-label">合法手</span>
+          <select id="sel-legal" class="ctrl-select">
+            <option value="candidates" selected>周囲候補</option>
+            <option value="all">全合法手</option>
+            <option value="none">ホバーのみ</option>
+          </select>
+          <span class="ctrl-label">タッチ</span>
+          <select id="sel-touch" class="ctrl-select">
+            <option value="aim" selected>スライド照準</option>
+            <option value="tap">即時タップ</option>
+          </select>
+        </div>
+
+        <div class="ctrl-group">
+          <button id="btn-bench-40" class="action-pill">ベンチ(40手)</button>
+          <button id="btn-bench-180" class="action-pill">高負荷(180石)</button>
+          <button id="btn-idle-test" class="action-pill">静止2秒計測</button>
+          <button id="btn-cap-test" class="action-pill">観戦キャプチャ検証</button>
+          <button id="btn-spec-toggle" class="action-pill">観戦ビュー</button>
+          <button id="btn-no-webgl" class="action-pill warn">WebGL不可テスト</button>
+          <button id="btn-ctx-lost" class="action-pill warn">ContextLostテスト</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="status-banner"></div>
+
+    <div id="hud">
+      <div class="player-card" id="card-black">
+        <div class="swatch black"></div>
+        <div class="player-info">
+          <span class="player-name" id="name-black">黒</span>
+          <span class="player-sub" id="sub-black">0 石</span>
+        </div>
+      </div>
+      <div class="player-card" id="card-white">
+        <div class="swatch white"></div>
+        <div class="player-info">
+          <span class="player-name" id="name-white">白</span>
+          <span class="player-sub" id="sub-white">0 石</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="board-area">
+      <div id="stage-mount"></div>
+      <div id="coord-pill">交点: —</div>
+      <div id="engine-pill">初期化中…</div>
+      <div id="overlay">
+        <h2 id="overlay-title">五目並べ 3D / 2.5D Phase 2 検証</h2>
+        <p id="overlay-text">InstancedMesh化・オンデマンド描画・WebGLフォールバック・preserveDrawingBuffer検証・共通Renderer Adapter契約を実動確認できます。</p>
+        <div id="overlay-buttons"></div>
+      </div>
+    </div>
+
+    <div id="metrics-bar" aria-label="リアルタイム性能メトリクス">
+      <div class="metric-cell"><span class="metric-k">描画回数/秒 (累計)</span><span class="metric-v" id="m-rps">—</span></div>
+      <div class="metric-cell"><span class="metric-k">平均 / P95 (ms)</span><span class="metric-v" id="m-ms">—</span></div>
+      <div class="metric-cell"><span class="metric-k">DrawCalls / 三角形</span><span class="metric-v" id="m-dc">—</span></div>
+      <div class="metric-cell"><span class="metric-k">DOMノード数</span><span class="metric-v" id="m-dom">—</span></div>
+      <div class="metric-cell"><span class="metric-k">DrawingBuffer / 表示</span><span class="metric-v" id="m-pdb">—</span></div>
+    </div>
+
+    <div id="verify-log">
+      <div id="verify-text"></div>
+      <img id="capture-preview" alt="HubParty 観戦キャプチャプレビュー" />
+    </div>
+
+    <div id="hint-text">
+      共通 Renderer Adapter（BoardRendererAdapter）経由で描画 ／ 既存ゲーム・main ブランチは未変更
+    </div>
+  </div>
+
+<script src="../../games/common.js"></script>
+<script type="module">
+  import {
+    SIZE, EMPTY, BLACK, WHITE,
+    opponent, emptyBoard, cloneBoard, hasEmpty, countStones,
+    checkWinAt, getAllLegalMoves, getCandidateMoves, findBestMove
+  } from './gomoku-core.js';
+  import { ThreeGomokuRenderer } from './renderer-three.js';
+  import { Css25DGomokuRenderer } from './renderer-css25d.js';
+  import { createResilientRenderer } from './renderer-adapter.js';
+
+  if (window.HubKit) {
+    HubKit.onRules(() => HubKit.openRules(`
+      <h3>Phase 2 技術検証項目</h3>
+      <ul>
+        <li><b>静止石の InstancedMesh 化</b>：静止済みの石を3つの InstancedMesh（黒・白・影）へ統合し、DrawCalls を大幅削減。</li>
+        <li><b>オンデマンド描画</b>：静止時は rAF を完全停止（0 renders/s）し、操作・アニメーション時のみ描画。</li>
+        <li><b>WebGL フォールバック</b>：WebGL 非対応や対局中の Context Lost を検知して自動で CSS 2.5D へ退避。</li>
+        <li><b>preserveDrawingBuffer 検証</b>：ON/OFF 時の性能差と、現行 HubParty の非同期 canvas キャプチャ（黒画面発生有無）を実測比較。</li>
+        <li><b>共通 Renderer Adapter</b>：Table Shell・共通実行基盤（<code>{ view, events, actions, result, meta }</code>）と統合可能な契約を実装。</li>
+      </ul>`, 'Phase 2 技術検証ガイド'));
+  }
+
+  const stageMount = document.getElementById('stage-mount');
+  const coordPill = document.getElementById('coord-pill');
+  const enginePill = document.getElementById('engine-pill');
+  const statusBanner = document.getElementById('status-banner');
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const overlayText = document.getElementById('overlay-text');
+  const overlayButtons = document.getElementById('overlay-buttons');
+  const backBtn = document.getElementById('back-btn');
+  const cardBlack = document.getElementById('card-black');
+  const cardWhite = document.getElementById('card-white');
+  const nameBlack = document.getElementById('name-black');
+  const nameWhite = document.getElementById('name-white');
+  const subBlack = document.getElementById('sub-black');
+  const subWhite = document.getElementById('sub-white');
+
+  const btnEngThree = document.getElementById('btn-eng-three');
+  const btnEngCss = document.getElementById('btn-eng-css');
+  const btnInstOn = document.getElementById('btn-inst-on');
+  const btnInstOff = document.getElementById('btn-inst-off');
+  const btnRmOndemand = document.getElementById('btn-rm-ondemand');
+  const btnRmCont = document.getElementById('btn-rm-cont');
+  const btnPdbOn = document.getElementById('btn-pdb-on');
+  const btnPdbOff = document.getElementById('btn-pdb-off');
+  const selCamera = document.getElementById('sel-camera');
+  const selLegal = document.getElementById('sel-legal');
+  const selTouch = document.getElementById('sel-touch');
+
+  const btnBench40 = document.getElementById('btn-bench-40');
+  const btnBench180 = document.getElementById('btn-bench-180');
+  const btnIdleTest = document.getElementById('btn-idle-test');
+  const btnCapTest = document.getElementById('btn-cap-test');
+  const btnSpecToggle = document.getElementById('btn-spec-toggle');
+  const btnNoWebgl = document.getElementById('btn-no-webgl');
+  const btnCtxLost = document.getElementById('btn-ctx-lost');
+
+  const mRps = document.getElementById('m-rps');
+  const mMs = document.getElementById('m-ms');
+  const mDc = document.getElementById('m-dc');
+  const mDom = document.getElementById('m-dom');
+  const mPdb = document.getElementById('m-pdb');
+  const verifyLog = document.getElementById('verify-log');
+  const verifyText = document.getElementById('verify-text');
+  const capturePreview = document.getElementById('capture-preview');
+
+  // ゲーム状態（共通実行基盤の state に相当）
+  let board = emptyBoard();
+  let current = BLACK;
+  let mode = 'pvp';
+  let humanColor = BLACK;
+  let aiColor = WHITE;
+  let gameActive = false;
+  let lastMove = null;
+  let winLine = null;
+  let revision = 0;
+  let spectatorPreview = false;
+  let aiTimer = null;
+  let busy = false;
+
+  // 表示設定
+  let optInstanced = true;
+  let optRenderMode = 'ondemand';
+  let optPdb = true;
+  let adapter = null;
+
+  function showLog(text, previewUrl = null) {
+    verifyText.textContent = text;
+    if (previewUrl) {
+      capturePreview.src = previewUrl;
+      capturePreview.style.display = 'block';
+    } else {
+      capturePreview.style.display = 'none';
+    }
+    verifyLog.classList.add('show');
+  }
+
+  function showStatus(msg) {
+    if (!msg) {
+      statusBanner.classList.remove('show');
+      statusBanner.textContent = '';
+      return;
+    }
+    statusBanner.textContent = msg;
+    statusBanner.classList.add('show');
+  }
+
+  function syncToggleButtons() {
+    const kind = adapter ? adapter.kind : 'three';
+    btnEngThree.classList.toggle('active', kind === 'three');
+    btnEngCss.classList.toggle('active', kind === 'css25d');
+    btnInstOn.classList.toggle('active', optInstanced);
+    btnInstOff.classList.toggle('active', !optInstanced);
+    btnRmOndemand.classList.toggle('active', optRenderMode === 'ondemand');
+    btnRmCont.classList.toggle('active', optRenderMode === 'continuous');
+    btnPdbOn.classList.toggle('active', optPdb);
+    btnPdbOff.classList.toggle('active', !optPdb);
+    btnSpecToggle.classList.toggle('active', spectatorPreview);
+    enginePill.textContent = kind === 'three'
+      ? `Three.js (${optInstanced ? 'Instanced' : '個別Mesh'} / ${optRenderMode === 'ondemand' ? 'OnDemand' : 'rAF'})`
+      : 'CSS 2.5D (代替DOM)';
+  }
+
+  function buildFrame(events = []) {
+    const canAct = gameActive && !busy && !spectatorPreview && !(mode === 'cpu' && current === aiColor);
+    const allLegal = canAct ? getAllLegalMoves(board) : [];
+    const candLegal = canAct ? getCandidateMoves(board) : [];
+    return {
+      view: {
+        board,
+        turn: current,
+        lastMove,
+        winLine,
+        candidateMoves: candLegal
+      },
+      events,
+      actions: allLegal,
+      result: winLine ? { winner: current, winLine } : null,
+      meta: {
+        sessionId: 'poc-local',
+        revision,
+        role: spectatorPreview ? 'spectator' : 'player'
+      }
+    };
+  }
+
+  function pushRender(events = []) {
+    if (!adapter) return;
+    if (spectatorPreview) {
+      adapter.renderSpectator({ board, turn: current, lastMove, winLine, result: winLine ? { winLine } : null }, events);
+    } else {
+      adapter.render(buildFrame(events));
+    }
+  }
+
+  function updateHUD() {
+    const counts = countStones(board);
+    subBlack.textContent = `${counts.black} 石`;
+    subWhite.textContent = `${counts.white} 石`;
+    cardBlack.classList.toggle('active', current === BLACK && gameActive);
+    cardWhite.classList.toggle('active', current === WHITE && gameActive);
+    if (mode === 'cpu') {
+      nameBlack.textContent = '黒' + (humanColor === BLACK ? '（あなた）' : '（CPU）');
+      nameWhite.textContent = '白' + (humanColor === WHITE ? '（あなた）' : '（CPU）');
+    } else {
+      nameBlack.textContent = '黒（先手）';
+      nameWhite.textContent = '白（後手）';
+    }
+  }
+
+  function showOverlay(title, text, buttons) {
+    overlayTitle.textContent = title;
+    overlayText.textContent = text;
+    overlayButtons.innerHTML = '';
+    for (const b of buttons) {
+      const btn = document.createElement('button');
+      btn.className = 'choice' + (b.primary ? '' : ' secondary');
+      btn.textContent = b.label;
+      btn.addEventListener('click', b.onClick);
+      overlayButtons.appendChild(btn);
+    }
+    overlay.classList.add('show');
+  }
+
+  function hideOverlay() { overlay.classList.remove('show'); }
+
+  function showModeSelect() {
+    clearTimeout(aiTimer);
+    busy = false;
+    gameActive = false;
+    board = emptyBoard();
+    current = BLACK;
+    lastMove = null;
+    winLine = null;
+    revision++;
+    updateHUD();
+    pushRender([]);
+    showOverlay(
+      '五目並べ 3D / 2.5D Phase 2 検証',
+      'InstancedMesh化・オンデマンド描画・WebGLフォールバック・preserveDrawingBuffer・共通Renderer Adapter契約を検証できます。',
+      [
+        { label: '対人戦（同じ画面）', primary: true, onClick: () => startGame('pvp', BLACK) },
+        { label: 'CPU戦（黒・先手）', primary: true, onClick: () => startGame('cpu', BLACK) },
+        { label: 'CPU戦（白・後手）', primary: true, onClick: () => startGame('cpu', WHITE) },
+        { label: '検証ガイド', primary: false, onClick: () => window.HubKit && HubKit.showRules() }
+      ]
+    );
+  }
+
+  function startGame(selectedMode, chosenColor) {
+    clearTimeout(aiTimer);
+    if (window.HubUndo) HubUndo.reset();
+    mode = selectedMode;
+    humanColor = chosenColor;
+    aiColor = opponent(humanColor);
+    board = emptyBoard();
+    current = BLACK;
+    lastMove = null;
+    winLine = null;
+    gameActive = true;
+    revision++;
+    hideOverlay();
+    updateHUD();
+    pushRender([]);
+    proceedTurn();
+  }
+
+  function onAction(action) {
+    if (!gameActive || busy || spectatorPreview) return;
+    if (mode === 'cpu' && current !== humanColor) return;
+    if (!action || board[action.r][action.c] !== EMPTY) return;
+    applyMove(action.r, action.c);
+  }
+
+  function applyMove(r, c) {
+    if (window.HubUndo && !busy) HubUndo.push(current);
+    const mover = current;
+    board[r][c] = mover;
+    lastMove = { r, c };
+    revision++;
+
+    const line = checkWinAt(board, r, c, mover);
+    if (line) {
+      winLine = line;
+      gameActive = false;
+      updateHUD();
+      pushRender([{ type: 'place', r, c, color: mover }, { type: 'win', line }]);
+      endGame(mover, line);
+      return;
+    }
+    if (!hasEmpty(board)) {
+      gameActive = false;
+      updateHUD();
+      pushRender([{ type: 'place', r, c, color: mover }]);
+      endGame(null, null);
+      return;
+    }
+    current = opponent(current);
+    updateHUD();
+    pushRender([{ type: 'place', r, c, color: mover }]);
+    proceedTurn();
+  }
+
+  function proceedTurn() {
+    if (!gameActive || busy) return;
+    if (mode === 'cpu' && current === aiColor) {
+      aiTimer = setTimeout(() => {
+        if (!gameActive || mode !== 'cpu' || current !== aiColor) return;
+        const move = findBestMove(board, aiColor);
+        if (move) applyMove(move.r, move.c);
+      }, 400);
+    }
+  }
+
+  function endGame(winner, line) {
+    let title = !winner ? '引き分け！' : (mode === 'cpu' ? (winner === humanColor ? 'あなたの勝ち！' : 'CPUの勝ち') : ((winner === BLACK ? '黒' : '白') + 'の勝ち！'));
+    showOverlay(title, winner ? '5つ並びました！' : '盤面がすべて埋まりました。', [
+      { label: 'もう一度', primary: true, onClick: () => startGame(mode, humanColor) },
+      { label: '盤面を見る', primary: false, onClick: hideOverlay },
+      { label: 'モード選択に戻る', primary: false, onClick: showModeSelect }
+    ]);
+  }
+
+  // ---------- Phase 2 検証ベンチマーク群 ----------
+
+  function setVerifyButtonsDisabled(disabled) {
+    [btnBench40, btnBench180, btnIdleTest, btnCapTest, btnNoWebgl, btnCtxLost].forEach(b => { b.disabled = disabled; });
+  }
+
+  // ベンチマーク1: 40手連続アニメ配置 OR 180石高負荷（140石静止配置＋40手連続アニメ配置）
+  async function runStoneBenchmark(preloadCount, animateCount) {
+    if (!adapter || busy) return;
+    clearTimeout(aiTimer);
+    busy = true;
+    setVerifyButtonsDisabled(true);
+    hideOverlay();
+
+    board = emptyBoard();
+    current = BLACK;
+    lastMove = null;
+    winLine = null;
+    gameActive = true;
+    mode = 'pvp';
+
+    // 勝敗がつかない市松＋間引きパターンで静止石を事前配置
+    const allCoords = [];
+    for (let r = 0; r < SIZE; r++) {
+      for (let c = 0; c < SIZE; c++) {
+        allCoords.push({ r, c });
+      }
+    }
+    // 決定的シャッフル
+    let seed = 1337;
+    for (let i = allCoords.length - 1; i > 0; i--) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const j = seed % (i + 1);
+      [allCoords[i], allCoords[j]] = [allCoords[j], allCoords[i]];
+    }
+
+    for (let i = 0; i < preloadCount; i++) {
+      const { r, c } = allCoords[i];
+      board[r][c] = (i % 2 === 0) ? BLACK : WHITE;
+    }
+    revision++;
+    pushRender([]);
+    updateHUD();
+    await new Promise(res => setTimeout(res, 120));
+
+    // アニメーション配置フェーズ
+    const samples = [];
+    let prevTs = performance.now();
+    let sampling = true;
+    const sampleLoop = (now) => {
+      if (!sampling) return;
+      const dt = now - prevTs;
+      prevTs = now;
+      if (dt > 0 && dt < 200) samples.push(dt);
+      requestAnimationFrame(sampleLoop);
+    };
+    requestAnimationFrame(sampleLoop);
+
+    const animCoords = allCoords.slice(preloadCount, preloadCount + animateCount);
+    const startTs = performance.now();
+    const startRenders = adapter.getMetrics().totalRenders;
+
+    for (let i = 0; i < animCoords.length; i++) {
+      const { r, c } = animCoords[i];
+      const color = current;
+      board[r][c] = color;
+      lastMove = { r, c };
+      current = opponent(current);
+      revision++;
+      pushRender([{ type: 'place', r, c, color }]);
+      if (i % 8 === 0) updateHUD();
+      await new Promise(res => setTimeout(res, 45));
+    }
+    // 着地完了を待つ（InstancedMesh 統合後の DrawCalls を確定させる）
+    await new Promise(res => setTimeout(res, 360));
+    sampling = false;
+    const totalMs = performance.now() - startTs;
+
+    updateHUD();
+    busy = false;
+    setVerifyButtonsDisabled(false);
+    pushRender([]);
+
+    await new Promise(res => setTimeout(res, 60));
+    const m = adapter.getMetrics();
+    const rendersDuring = m.totalRenders - startRenders;
+    const sorted = samples.slice().sort((a, b) => a - b);
+    const avg = samples.length ? samples.reduce((a, b) => a + b, 0) / samples.length : 0;
+    const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : 0;
+    const maxF = sorted.length ? sorted[sorted.length - 1] : 0;
+
+    const totalStones = preloadCount + animateCount;
+    const summary = `[ベンチマーク完了] ${m.engine} | renderMode=${m.renderMode} | PDB=${m.preserveDrawingBuffer}\n` +
+      `総石数: ${totalStones}石（事前静止 ${preloadCount} + 連続アニメ ${animateCount}） / 所要 ${Math.round(totalMs)}ms\n` +
+      `平均フレーム: ${avg.toFixed(2)}ms | P95: ${p95.toFixed(2)}ms | 最大: ${maxF.toFixed(2)}ms | 描画回数: ${rendersDuring}回\n` +
+      `静止後 DrawCalls: ${m.drawCalls} | 三角形数: ${m.triangles} | DOMノード数: ${m.domNodes}`;
+    showLog(summary);
+  }
+
+  // ベンチマーク2: 静止2秒間の実描画回数計測（オンデマンド vs 連続rAF）
+  async function runIdleTest() {
+    if (!adapter || busy) return;
+    busy = true;
+    setVerifyButtonsDisabled(true);
+    hideOverlay();
+    // 進行中アニメーションの収束を待つ
+    await new Promise(res => setTimeout(res, 450));
+    const before = adapter.getMetrics();
+    const t0 = performance.now();
+    await new Promise(res => setTimeout(res, 2000));
+    const elapsed = performance.now() - t0;
+    const after = adapter.getMetrics();
+    const delta = after.totalRenders - before.totalRenders;
+    const rps = (delta / (elapsed / 1000)).toFixed(1);
+
+    busy = false;
+    setVerifyButtonsDisabled(false);
+
+    showLog(
+      `[静止2秒負荷計測] ${after.engine} | renderMode=${after.renderMode}\n` +
+      `静止中の実描画回数: ${delta} 回 / ${Math.round(elapsed)}ms（${rps} renders/sec）\n` +
+      `→ ${delta === 0 ? 'オンデマンド描画により静止時 GPU 描画負荷を 100% 削減（0 renders/s）を確認' : '連続 rAF ループが静止中も継続描画中'}`
+    );
+  }
+
+  // ベンチマーク3: 現行 HubParty 観戦キャプチャ検証（非同期 setTimeout 後に canvas.toDataURL 実行＋非黒画素率解析）
+  async function runCaptureTest() {
+    if (!adapter || busy) return;
+    busy = true;
+    setVerifyButtonsDisabled(true);
+    hideOverlay();
+    if (countStones(board).total === 0) {
+      board[7][7] = BLACK;
+      board[7][8] = WHITE;
+      board[6][7] = BLACK;
+      lastMove = { r: 6, c: 7 };
+      pushRender([]);
+      updateHUD();
+    }
+
+    // 現行 common.js (HubParty) は 500ms 間隔の setInterval で描画ループとは非同期に toDataURL() を呼ぶ
+    await new Promise(res => setTimeout(res, 120));
+    const dataUrl = adapter.captureSnapshot('image/jpeg', 0.6);
+
+    busy = false;
+    setVerifyButtonsDisabled(false);
+
+    if (!dataUrl) {
+      showLog(`[観戦キャプチャ検証] 現在の方式（${adapter.kind}）は DOM 描画のため canvas.toDataURL() を使わず、HubParty の DOM クローン中継にそのまま対応します。`);
+      return;
+    }
+
+    // 非黒画素率をオフスクリーン 2D Canvas で解析
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = 160;
+      c.height = 120;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      let nonBlack = 0;
+      const totalPx = c.width * c.height;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] + data[i + 1] + data[i + 2] > 24) nonBlack++;
+      }
+      const ratio = ((nonBlack / totalPx) * 100).toFixed(1);
+      const m = adapter.getMetrics();
+      const verdict = Number(ratio) < 1.0
+        ? '❌ 画面クリア済みの真っ黒画像になりました（現行 HubParty 観戦では表示不可）'
+        : '✅ 盤面と石が正常にキャプチャされました（現行 HubParty 観戦に対応）';
+      showLog(
+        `[観戦キャプチャ検証（HubParty 非同期 toDataURL 再現）]\n` +
+        `preserveDrawingBuffer=${m.preserveDrawingBuffer} | renderMode=${m.renderMode} | JPEG容量=${Math.round(dataUrl.length / 1024)}KB | 非黒画素率=${ratio}%\n` +
+        `判定: ${verdict}`,
+        dataUrl
+      );
+    };
+    img.src = dataUrl;
+  }
+
+  // ---------- UI イベント ----------
+  btnEngThree.addEventListener('click', async () => {
+    showStatus('');
+    await adapter.switchEngine('three', { simulateWebGLUnavailable: false });
+    syncToggleButtons();
+  });
+  btnEngCss.addEventListener('click', async () => {
+    showStatus('');
+    await adapter.switchEngine('css25d');
+    syncToggleButtons();
+  });
+  btnInstOn.addEventListener('click', async () => {
+    optInstanced = true;
+    await adapter.setOptions({ instancedPieces: true });
+    syncToggleButtons();
+  });
+  btnInstOff.addEventListener('click', async () => {
+    optInstanced = false;
+    await adapter.setOptions({ instancedPieces: false });
+    syncToggleButtons();
+  });
+  btnRmOndemand.addEventListener('click', async () => {
+    optRenderMode = 'ondemand';
+    await adapter.setOptions({ renderMode: 'ondemand' });
+    syncToggleButtons();
+  });
+  btnRmCont.addEventListener('click', async () => {
+    optRenderMode = 'continuous';
+    await adapter.setOptions({ renderMode: 'continuous' });
+    syncToggleButtons();
+  });
+  btnPdbOn.addEventListener('click', async () => {
+    optPdb = true;
+    await adapter.setOptions({ preserveDrawingBuffer: true });
+    syncToggleButtons();
+  });
+  btnPdbOff.addEventListener('click', async () => {
+    optPdb = false;
+    await adapter.setOptions({ preserveDrawingBuffer: false });
+    syncToggleButtons();
+  });
+  selCamera.addEventListener('change', () => adapter.setOptions({ cameraPreset: selCamera.value }));
+  selLegal.addEventListener('change', () => adapter.setOptions({ legalDisplayMode: selLegal.value }));
+  selTouch.addEventListener('change', () => adapter.setOptions({ touchAimMode: selTouch.value === 'aim' }));
+
+  btnBench40.addEventListener('click', () => runStoneBenchmark(0, 40));
+  btnBench180.addEventListener('click', () => runStoneBenchmark(140, 40));
+  btnIdleTest.addEventListener('click', runIdleTest);
+  btnCapTest.addEventListener('click', runCaptureTest);
+
+  btnSpecToggle.addEventListener('click', () => {
+    spectatorPreview = !spectatorPreview;
+    syncToggleButtons();
+    showStatus(spectatorPreview ? '観戦ビュー（renderSpectator / 読み取り専用）を表示中です。盤面操作は無効化されています。' : '');
+    pushRender([]);
+  });
+
+  btnNoWebgl.addEventListener('click', async () => {
+    await adapter.simulateWebGLUnavailableFallback();
+    syncToggleButtons();
+    showLog('[WebGL不可フォールバック検証] Three.js 初期化失敗（WebGL非対応）を検知し、盤面状態を保持したまま CSS 2.5D へ自動切替しました。');
+  });
+
+  btnCtxLost.addEventListener('click', () => {
+    if (adapter.kind !== 'three') {
+      showLog('[ContextLost検証] 先に Three.js 3D モードに切り替えてから実行してください。');
+      return;
+    }
+    adapter.simulateContextLost();
+  });
+
+  backBtn.addEventListener('click', showModeSelect);
+
+  // 既存 common.js の HubUndo 連携
+  if (window.HubUndo) {
+    HubUndo.setup({
+      peer: true,
+      get: () => (gameActive ? { board: cloneBoard(board), current, lastMove } : null),
+      set: (s) => {
+        board = s.board;
+        current = s.current;
+        lastMove = s.lastMove || null;
+        winLine = null;
+        gameActive = true;
+        revision++;
+        hideOverlay();
+      },
+      refresh: () => {
+        updateHUD();
+        pushRender([]);
+        proceedTurn();
+      },
+      mode: () => 'local',
+      isHost: () => false,
+      myId: () => humanColor,
+      people: () => [[BLACK, '黒'], [WHITE, '白']].map(([id, name]) => ({
+        id,
+        name: mode === 'cpu' ? (id === aiColor ? 'CPU' : 'あなた') : name,
+        cpu: mode === 'cpu' && id === aiColor
+      })),
+      active: () => gameActive && !overlay.classList.contains('show'),
+      sendPeer: () => {}
+    });
+  }
+
+  // テレメトリ更新
+  setInterval(() => {
+    if (!adapter) return;
+    const m = adapter.getMetrics();
+    if (!m) return;
+    mRps.textContent = `${m.rendersPerSec}/s (${m.totalRenders})`;
+    mMs.textContent = m.avgFrameMs ? `${m.avgFrameMs} / ${m.p95FrameMs}` : '待機中';
+    mDc.textContent = m.triangles !== '—' ? `${m.drawCalls} / ${m.triangles}△` : `${m.drawCalls}`;
+    mDom.textContent = `${m.domNodes}`;
+    mPdb.textContent = `${m.preserveDrawingBuffer ? 'ON' : 'OFF'} / ${m.viewport}`;
+  }, 350);
+
+  // 初期化（URLパラメータ ?simulateWebGLUnavailable=1 にも対応）
+  const params = new URLSearchParams(location.search);
+  const preferred = params.get('engine') === 'css25d' ? 'css25d' : 'three';
+  const simNoWebGL = params.get('simulateWebGLUnavailable') === '1';
+
+  adapter = await createResilientRenderer({
+    preferred,
+    createThree: () => new ThreeGomokuRenderer(),
+    createCss25d: () => new Css25DGomokuRenderer(),
+    container: stageMount,
+    context: {
+      options: {
+        cameraPreset: selCamera.value,
+        legalDisplayMode: selLegal.value,
+        touchAimMode: selTouch.value === 'aim',
+        renderMode: optRenderMode,
+        instancedPieces: optInstanced,
+        preserveDrawingBuffer: optPdb,
+        simulateWebGLUnavailable: simNoWebGL
+      },
+      onAction,
+      onHover: (info) => {
+        coordPill.textContent = info ? `交点: ${info.label}` : '交点: —';
+      },
+      onStatusChange: (ev) => {
+        syncToggleButtons();
+        if (ev.state === 'fallback') {
+          const msg = `⚠️ Three.js が利用できないため代替描画（CSS 2.5D）へ自動切替しました（理由: ${ev.reason || '不明'}）`;
+          showStatus(msg);
+          showLog(`[自動フォールバック発動]\n${msg}`);
+          if (window.HubKit) HubKit.toast('CSS 2.5D へ自動切替しました');
+        }
+      }
+    }
+  });
+
+  syncToggleButtons();
+  showModeSelect();
+</script>
+</body>
+</html>
